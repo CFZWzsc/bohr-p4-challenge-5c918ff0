@@ -1,0 +1,64 @@
+# Runtime resource descriptor for LitMesh PRISMA Federator
+skill:
+  name: litmesh-prisma-federator
+  version: "3.0.0"
+  entry: SKILL.md
+  license: MIT
+
+runtime:
+  python: ">=3.10"
+  mode: offline_deterministic
+  network: disabled
+  stdlib_modules:
+    - argparse
+    - collections
+    - csv
+    - dataclasses
+    - difflib
+    - enum
+    - hashlib
+    - io
+    - itertools
+    - json
+    - pathlib
+    - re
+    - unicodedata
+    - xml.etree.ElementTree
+    - zlib
+  optional_guarded_extractors:
+    - fitz
+    - pypdf
+
+entrypoints:
+  primary_cli: scripts/run_skill.py
+  turn1_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py run --input /input --work /app/work --out /app/output"
+  turn4_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output"
+  selftest_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py --selftest"
+
+workspace:
+  input_dir: /input
+  work_dir: /app/work
+  output_dir: /app/output
+  brief_file: /app/work/brief.md
+  overlay_file: /app/work/agent_overlay.json
+  primary_output: /app/output/result.json
+  companion_outputs:
+    - search-strategy-report.md
+    - federated-search-report.md
+    - federated-queries.json
+    - dedup-overlap-matrix.csv
+    - merged-candidates.csv
+    - prisma-flow-ledger.json
+    - run-review.md
+    - anomaly-report.json
+
+assets:
+  - assets/dialect_registry.json
+  - assets/contract_routing.json
+references:
+  - references/boolean_dialects.md
+  - references/prisma_reconciliation.md
+  - references/contract_and_overlay.md
+examples:
+  - examples/quickstart.md
+  - examples/demo-case

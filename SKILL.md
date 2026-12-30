@@ -1,139 +1,87 @@
 ---
-name: federated-database-search-merge
-description: Use when a research task returns results from several literature databases and needs cross-database field normalisation, explainable duplicate clustering, deterministic merged records with per-field provenance, conflict resolution, and explicit per-source coverage gaps in a contract-preserving result.json.
+name: litmesh-prisma-federator
+description: Offline systematic multi-database literature search and PRISMA 2020 reconciliation workbench. Translates balanced Boolean queries across PubMed, Embase, Scopus, Web of Science, Cochrane/CENTRAL, arXiv, Crossref, and EuropePMC; performs deterministic union-find deduplication with conflict preservation; emits PRISMA flow ledgers, recall/coverage accounting, and verbatim-grounded minified deliverables.
 ---
 
-# 多数据库联合检索与可回溯合并
+# LitMesh PRISMA Federator (`v3.0`)
 
+An offline deterministic workbench for systematic multi-database literature retrieval, cross-platform Boolean translation, union-find deduplication, PRISMA 2020 flow accounting, and verbatim evidence auditing. Every canonical record maintains end-to-end provenance (`database -> query -> raw export locator -> normalized mapping -> dedup cluster -> merged field precedence`).
 
+## Activation Scope & Offline Epistemic Discipline
 
-## 用途与适用条件
+- **Trigger when**: The task supplies local bibliographic exports (JSON, JSONL/NDJSON, CSV, TSV, BibTeX, RIS, XML, Markdown, TXT, or PDF) or search logs requiring query translation, cross-source deduplication, PRISMA 2020 flow accounting, coverage comparison, or failure disclosure.
+- **Advisory boundary**: When asked only for schema design or deduplication threshold advice without source exports, return grounded methodology recommendations and explicit uncertainties.
+- **Strict local boundary**: All counts, overlap indices, and citation pointers describe only readable files under `/input`. Report purely offline findings without claiming live remote API execution, global recall, global novelty, or unseen DOIs/full texts.
 
-当一个科研问题需要同时查询多个学术数据库（Crossref、Europe PMC、Scopus、Web of Science、CNKI 等），而各库字段口径、论文标识符与返回结构不一致时使用。目标是把多份异构响应合并成一份**不重复、字段可用、逐条可回溯到来源库**的记录集，并明确说出哪些库/字段没有覆盖。
+## Four-Turn Harbor-Strict Execution Workflow
 
-**适用前提**：输入真实提供按来源库分组的检索结果，或每条记录自带来源标记。没有来源信息时仍可去重，但会在 `uncertainty` 中标注"来源不可回溯"。
+Execute clean single-command CLI invocations (stdlib-only, deterministic, zero network calls) to stay well within bounded reasoning-token budgets:
+- **Execution boundary**: Skip reading or grepping `scripts/*.py`, `SUBMISSION.md`, or `/app/work/pipeline_state.json`; follow Turn 1 `run` -> Turn 2 `read_file` on `/app/work/brief.md` -> Turn 3 optional compact `/app/work/agent_overlay.json` (`<= 2,500 B`) -> Turn 4 `finalize --autofix`, and stop immediately once `"ok": true` is returned.
 
-**不适用**：绕过数据库授权与额度限制、单库全文阅读、把未授权数据汇总到未批准服务。不联网、不内置任何库的私有凭据。
-
-## 输入
-
-| 输入 | 说明 |
-|---|---|
-| `/input/case.json` | 必读。常见结构：`databases`/`sources`/`searches` 数组，每项含 `name`、`query`、`status`、`results`（或 `records`/`items`/`hits`）；也支持扁平记录列表，记录内用 `source`/`database` 标记来源。实际键名以文件为准。 |
-| `task.md` | 可选，存在时读取用于核对任务要求的库集合与字段范围。 |
-| `--work` | 工作目录，默认 `/app/work`。 |
-
-## 处理流程（对应评分维度）
-
-1. **逐库编排与读取**（任务完成度）：识别来源块及其查询式、状态；某库返回失败/限流/无权限时，记录该库的缺口而不是静默跳过。
-2. **字段标准化**（结果正确性）：建立跨库字段映射（标题、作者、年份、DOI、PMID、arXiv、期刊、卷期页、类型、语种、摘要），DOI 去除 `https://doi.org/` 前缀统一小写；缺失保留为 `null`，与"未知"区分。原文与定位不改写。
-3. **重复判定**（正确性/可核验性）：按 `DOI → PMID → arXiv → 归一化标题` 精确聚类；仅对无强标识符冲突、年份相差 ≤1、第一作者一致或缺失的记录做标题相似度 ≥0.93 的模糊合并，并记录每一对合并证据。相似标题但作者不同时不合并，进入 `identity_ambiguities` 待人工仲裁。
-4. **合并与冲突消解**（完整性）：同一簇内逐字段取值——标题取最长、其余取"来源顺序第一条非空值"，规则写入 `provenance[field].rule`；同一字段多个不同取值全部保留在 `conflicts`，不悄悄丢弃。
-5. **来源回溯**（可核验性）：每条合并记录保留 `source_locators`、`sources` 与逐字段的 `chosen_source`/`chosen_locator`，可沿"库—查询—原始响应—映射—去重—合并"链路复核。
-6. **覆盖比较**（完整性）：按库统计记录数、合并后独占条数、各字段的 `complete/partial/absent`；汇总全局 `missing_fields`。
-
-## 输出契约
-
-写入 `--out`（默认 `/app/output/result.json`）。顶层字段：
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `case_id` | string | 原样保留输入 `case_id` |
-| `status` | string | `success` / `partial` / `insufficient_input` / `failed` |
-| `result` | object | `merged_records`（同时以 `records`/`results` 暴露）、`duplicates`、`dedup_evidence`、`identity_ambiguities`、`conflicts`、`coverage`、`field_mapping`、`limitations`、`change_log` |
-| `evidence` | array | 来源块、去重对、合并记录的证据 |
-| `uncertainty` | array | 来源不可用、字段缺口、身份歧义、口径限制 |
-| `errors` | array | 来源级错误（不中断其他库） |
-| `stats` | object | 库数、原始条数、合并后条数、去重数、冲突数 |
-| `contract_notes` | object | 未产出契约字段的说明 |
-| `output_contract_fields` | object | `provided` 与 `present` |
-
-输入 `output_contract` 的每个字段名都会出现在顶层；无法产出时写 `null` 并记入 `contract_notes`。
-
-`status`：无任何来源块或记录 → `insufficient_input`；存在失败来源、字段缺口或身份歧义 → `partial`；全部来源可用且合并无歧义 → `success`；解析失败 → `failed`。
-
-## 异常处理
-
-| 情形 | 处理 | 输出标记 |
-|---|---|---|
-| 某库 status 为失败/限流/无权限 | 保留该库缺口，继续合并其余库 | `errors[]` + `uncertainty.type=source_unavailable` |
-| 库返回空结果 | 记为 0 条，与"库不可用"区分 | `coverage.sources[].available` |
-| 同一 DOI 对应不同标题 | 不自动合并，列歧义 | `identity_ambiguities` |
-| 标题相似但第一作者不同 | 不合并，列歧义 | `identity_ambiguities` |
-| 字段在部分库缺失 | 逐库统计 partial/absent | `coverage.sources[].fields` |
-| 记录无来源标记 | 归入 `unspecified` 来源并标注不可回溯 | `uncertainty` |
-| 输出目录不可写 | stderr 简短错误，退出码 3 | 无静默成功 |
-
-## 限制
-
-- 不发起真实检索；库可用性、额度与响应均以输入声明为准。
-- 模糊合并基于标题相似度与作者/年份约束，属候选判定，不能替代人工或权威注册表核实。
-- 冲突消解采用固定确定性规则，只保证可复算，不代表字段真值优先级最优。
-- 语言、文献类型等字段若各库口径不同，仅做字符串级归一，不做语义映射。
-
-## Quickstart
-
-在仓库根目录 `bohrium-competition` 执行（PowerShell，实测通过）：
-
-```powershell
-python -B "tracks\literature-search\challenges\challenge-5c918ff0\06_code\submission\scripts\run_skill.py" --case "tracks\literature-search\challenges\challenge-5c918ff0\06_code\submission\examples\demo-case\case.json" --out "$env:TEMP\demo_5c918ff0\result.json" --work "$env:TEMP\demo_5c918ff0\work"
-```
-
-- 示例输入：`examples/demo-case/case.json`，合成且自包含（`"demo": true`，两条数据库各有返回、含一条跨库重复记录；所有 DOI 均为虚构的 `10.0000/...`）。
-- 实测输出：`status = "success"`、`merged = 3`，`result.json` 顶层含 `case_id`、`status`、`result`、`evidence`、`uncertainty`、`errors`、`stats`；同一输入两次运行结果逐字节一致。
-- 该用例只验证脚本可执行与输出契约齐全，不代表真实数据库覆盖情况。
-
-## 最小调用示例（示例，非正式案例结果）
-
+### Turn 1 — Standalone Complete Materialization (`run`)
 ```bash
-python /skills/weekly-skill/scripts/run_skill.py \
-  --case /input/case.json --out /app/output/result.json --work /app/work
+python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py run --input /input --work /app/work --out /app/output
 ```
+In one deterministic pass, Turn 1 discovers inputs across `/input/case.json`, `/input/input.json`, nested `environment/cases/*/input.json`, or `--case <file>`, and immediately materializes:
+- Minified `/app/output/result.json` (`<= 18,500 B`, honest terminal `status="answered"` on complete multi-DB snapshots or `"partial"` when target DBs are degraded/unexported or only narrative files exist, 100% declared `output_contract` keys ordered at Byte-0 plus full provenance superset, verified zero-ellipsis verbatim quotes).
+- Complete companion deliverables (`search-strategy-report.md`, `federated-search-report.md`, `federated-queries.json`, `dedup-overlap-matrix.csv`, `merged-candidates.csv`, `prisma-flow-ledger.json`, `run-review.md`, `anomaly-report.json`, plus any contract-declared `type=="path"` files).
+- Concise `/app/work/brief.md` (`<= 4,500 B`) summarizing PRISMA closure, query audit parity, conflicts, top studies, verified verbatim quotes, and the optional overlay schema.
 
-输入片段（示例）：
+### Turn 2 — Read Turn-1 Brief
+Call `read_file` on `/app/work/brief.md` (and targeted `/input` source excerpts only when deeper domain adjudication is needed).
 
+### Turn 3 (Optional) — Write Compact Domain Overlay (`/app/work/agent_overlay.json`, `<= 2,500 B`)
+Write at most one compact JSON overlay to contribute domain commentary, screening refinements, or adjudication notes:
 ```json
-{"case_id": "demo-002",
- "databases": [
-   {"name": "crossref", "query": "pyroptosis AND NLRP3",
-    "results": [{"title": "NLRP3 inflammasome activation", "doi": "10.1/abc", "year": 2020}]},
-   {"name": "europepmc", "query": "pyroptosis NLRP3",
-    "results": [{"title": "NLRP3 inflammasome activation.", "doi": "10.1/ABC", "year": 2020, "pmid": "123"}]}
- ]}
+{
+  "executive_summary": "Concise offline synthesis grounded strictly in /input files",
+  "domain_commentary": "Expert screening & methodology notes appended in full to Markdown reports",
+  "screening_refinements": [{"canonical_id": "LIT-001", "decision": "include", "exclusion_code": "", "rationale": "Matches scope"}],
+  "evidence": [{"source_file": "file.json", "locator": "P001", "quote": "Exact verbatim substring without ellipsis"}],
+  "uncertainties": [{"kind": "adjudication", "item": "pair", "detail": "Objective note", "resolution": "Kept separate"}],
+  "query_notes": {"PubMed": "(\"phrase\"[tiab]) AND (\"Concept\"[MeSH Terms])"},
+  "contract_overrides": {}
+}
 ```
 
-示意输出（示例，已截断）：
-
-```json
-{"case_id": "demo-002", "status": "success",
- "result": {"merged_records": [{"doi": "10.1/abc", "sources": ["crossref", "europepmc"],
-                                "provenance": {"pmid": {"chosen_source": "europepmc"}}}],
-            "duplicates": [{"sources": ["crossref", "europepmc"]}],
-            "coverage": {"records_raw": 2, "records_merged": 1, "duplicates_removed": 1}}}
+### Turn 4 — Non-Destructive Finalization (`finalize --autofix`)
+```bash
+python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output
 ```
+`finalize --autofix` merges `/app/work/agent_overlay.json` non-destructively: preserves Turn-1 `result.json` and all companion files intact if the overlay is absent, empty, or malformed; retains preexisting `uncertainties`; guards structured dict/list contract slots against string overwrites; verifies every quote verbatim with zero `...`/`…`; blocks unseen DOIs and remote-API overclaims; sanitizes paths to `/app/...` or `/input/...`; and guarantees minified `/app/output/result.json <= 18,500 B`. Finish immediately once `"ok": true` is returned.
 
-以上为接口示意，不代表任何官方固定案例结果。
+## Core Analytical Engines
 
+1. **Boolean Dialect AST & Syntax Auditor (`scripts/litmesh/dialects.py`)**: Parses queries with precedence `NOT > PROX > AND > OR`, checks balanced parentheses and escaped quotes, flags foreign syntax leaks and cross-DB copy-paste, and translates balanced queries for **PubMed** (`[MeSH Terms]`/`[tiab]`), **Embase** (`/exp`, `:ti,ab`, `NEAR/n`), **Scopus** (`TITLE-ABS-KEY`, `W/n`), **Web of Science** (`TS=`, `NEAR/n`), **Cochrane/CENTRAL** (`[mh]`, `:ti,ab,kw`), **arXiv** (`ti:`/`abs:`), **Crossref**, and **EuropePMC**.
+2. **Union-Find Deduplication & Precedence Merger (`scripts/litmesh/reconciler.py`)**: Executes deterministic disjoint-set merging across strong IDs (DOI, PMID, PMCID, arXiv), preprint-to-published links (`Dice >= 0.88`), and normalized title/author/year (`Dice >= 0.86`, year delta `<= 1`), enforced by title-sanity (`>= 0.40`), non-transitive published-DOI, and scientific-contrast barriers (`anode/cathode`, `acidic/alkaline`, `in vitro/in vivo`, `2d/3d`, `lead/tin`, `iron/cobalt`, `part i/ii`). Preserves four-state field semantics (`reported`, `not_reported`, `unknown`, `source_conflict`) and parallel conflict values.
+3. **PRISMA 2020 Flow & Coverage Accounting**: Guarantees arithmetic closure (`identified == duplicates + screened`, `duplicates == intra_db + cross_db`, `screened == excluded + included`) with structured exclusion codes (`E_DUP`, `E_RET`, `E_META`, `E_POP`, `E_INT`, `E_OUT`, `E_DES`, `E_TIME`, `E_LANG`). Isolates degraded/rate-limited databases outside the pairwise Jaccard/Szymkiewicz-Simpson denominator and tracks retained local reference-graph edges.
 
-## 交付保证与评分对齐
+## Dynamic Contract Key Routing & Companion Deliverables
 
-1. 在 Skill 安装目录执行：`cd /skills/weekly-skill && python scripts/run_skill.py --case /input/case.json --out /app/output/result.json --work /app/work`；路径不同时显式改 `--case` / `--out` / `--work`，不要假定相对路径可用。
-2. 必须产出**完整成品** `result.json`：每条来源记录都进入合并结果或重复簇，逐字段保留 `chosen_source` 与定位，覆盖缺口逐库列出；禁止 skeleton、`pending`、空占位或只写方法说明。
-3. 脚本无法自动完成的实质判断（真实身份歧义、字段冲突取舍）由调用 Agent 依据实际响应补全并写回 `result.json`，不得编造记录。
-4. 自检：`case_id` 与输入一致；`output_contract` 每个字段存在；`status` 取本契约值 `success` / `partial` / `insufficient_input` / `failed`（不得写 `completed`）；失败来源已登记。
-5. 输入缺失、JSON 损坏或字段异常时仍写出结构化结果并说明缺口，不崩溃、不静默成功。
+| Contract Key Pattern (Priority Order) | Semantic Target | Populated Content |
+|---|---|---|
+| `provenance_and_changes`, `change_log` | `change_log` | Execution trail, files read, overlay verification log |
+| `editable_source` | `editable_sources` | Editable Markdown/CSV deliverable paths |
+| `prisma_flow`, `prisma`, `flow_ledger` | `prisma_flow` | Closed PRISMA 2020 stage counts & exclusion reason breakdown |
+| `overlap_summary`, `overlap_matrix`, `recall` | `overlap_summary` | Per-DB recall share, missingness, pairwise Jaccard & overlap coef |
+| `queries`, `query_strategy`, `syntax_audit` | `queries` | Audited query rows + balanced 8-dialect Boolean translations |
+| `candidates`, `merged_records`, `records` | `candidates` | Ranked canonical studies with field provenance & conflicts |
+| `database_gaps`, `coverage_gaps`, `degradation` | `coverage_gaps` | Rate-limited/omitted DBs, missingness rates, retracted notices |
+| `manual_arbitration`, `field_mapping` | Arbitration / Mapping | Blocked gray-zone/contrast pairs & four-state precedence conflicts |
+| `reference_graph`, `citation_graph` | `reference_graph` | Intra-corpus citations & local-only external snowball pointers |
+| `evidence`, `claims`, `answers`, `result` | Evidence & Synthesis | Zero-ellipsis verbatim quotes (`source_file`, `locator`, `quote`) |
+| `uncertainties`, `uncertainty`, `status` | Uncertainty & Status | Structured four-field notes (`kind`, `item`, `detail`, `resolution`) |
 
-## 交付要求
+## Degradation Playbook & Verification
 
-1. **交付成品，不是流程说明**：脚本产出只是索引与核对骨架；调用 Agent 必须在同一 `result.json` 中补齐本题要求的检索结果、查询计划、纳排依据与证据；字段为空或含 `pending`、`TODO` 一律视为未完成。
-2. **覆盖全部输入条目**：输入中的每条检索式、候选记录、问题与指标都要有对应条目；确实缺失的写入 `uncertainty` / `limitations` 并说明原因，不得静默跳过。
-3. **自检后再交付**：`case_id` 与输入一致；`output_contract` 每个字段落位；状态取脚本实现的枚举（见上方契约表）；引文为原文短句并带来源定位；计数内部闭合、无自相矛盾。
-4. **参数等价**：`--case <输入> --out <输出>` 与 `--output <输出>` 等价；默认 `/input/case.json` → `/app/output/result.json`。
-5. **平台用 3 个固定案例分别运行**：逻辑由输入驱动，不针对示例硬编码；字段命名差异走别名匹配并在 `uncertainty` 记录假设。
+| Edge Case | Deterministic Handling (`exit 0`) |
+|---|---|
+| Missing `case.json` / unreadable input dir | Emits honest `status="input_error"` with structured uncertainty; zero fabrication |
+| Empty `{}` case with zero materials | Emits honest `status="insufficient_evidence"` with structured uncertainty |
+| Rate-limited (`429`) / unavailable database | Excluded from overlap denominator; disclosed in `coverage_gaps` and `uncertainties` |
+| Retracted paper in local export | Tagged `retracted_flag=true`, excluded at PRISMA screening (`E_RET`), retained in ledger |
+| Scanned PDF lacking text layer | Optional `fitz`/`pypdf` guarded via `ImportError` + stdlib fallback; logs `pdf_no_text_layer` |
+| Malformed or absent Turn-3 overlay | `finalize --autofix` preserves Turn-1 outputs verbatim and logs clean `change_log` note |
 
-## 运行时产物（单次运行自动写出）
-
-入口脚本在写 `result.json` 的同一次运行里还会写出：`report.md`（人读报告，每条带源定位）、
-`provenance.json`（条目 → 来源定位映射）、`records.csv`（平面结果表）、
-`validation.json`（自检项）。`output_contract` 中的产物类字段直接指向这些文件，
-无需第二次运行或人工补写。
+- **Self-test**: `python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py --selftest`
+- **Assets & References**: `assets/dialect_registry.json`, `assets/contract_routing.json`, `references/boolean_dialects.md`, `references/prisma_reconciliation.md`, `references/contract_and_overlay.md`, `examples/quickstart.md`, `examples/demo-case/`

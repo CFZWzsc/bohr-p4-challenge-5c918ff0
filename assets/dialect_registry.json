@@ -1,0 +1,115 @@
+{
+  "schema": "litmesh.dialect_registry.v3",
+  "databases": {
+    "PubMed": {
+      "aliases": ["pubmed", "medline", "ncbi"],
+      "authority_rank": 2,
+      "title_abstract_tag": "[tiab]",
+      "controlled_vocab_tag": "[MeSH Terms]",
+      "proximity_syntax": null,
+      "year_filter_template": "{start}:{end}[dp]",
+      "supports_mesh": true,
+      "supports_proximity": false,
+      "forbidden_foreign_tokens": ["TITLE-ABS-KEY(", "NEAR/", "W/", "/exp", ":ti,ab", "TS=", "ti:"]
+    },
+    "Embase": {
+      "aliases": ["embase", "ovid_embase"],
+      "authority_rank": 3,
+      "title_abstract_tag": ":ti,ab",
+      "controlled_vocab_tag": "/exp",
+      "proximity_syntax": "NEAR/{n}",
+      "year_filter_template": "[{start}-{end}]/py",
+      "supports_mesh": false,
+      "supports_proximity": true,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "[tiab]", "TITLE-ABS-KEY(", "TS=", "ti:"]
+    },
+    "Scopus": {
+      "aliases": ["scopus", "elsevier_scopus"],
+      "authority_rank": 3,
+      "title_abstract_tag": "TITLE-ABS-KEY",
+      "controlled_vocab_tag": "INDEXTERMS",
+      "proximity_syntax": "W/{n}",
+      "year_filter_template": "PUBYEAR > {start_minus_1} AND PUBYEAR < {end_plus_1}",
+      "supports_mesh": false,
+      "supports_proximity": true,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "[tiab]", "/exp", "TS=", "NEAR/", "ti:"]
+    },
+    "WebOfScience": {
+      "aliases": ["webofscience", "wos", "web of science", "clarivate"],
+      "authority_rank": 3,
+      "title_abstract_tag": "TS=",
+      "controlled_vocab_tag": null,
+      "proximity_syntax": "NEAR/{n}",
+      "year_filter_template": "PY=({start}-{end})",
+      "supports_mesh": false,
+      "supports_proximity": true,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "[tiab]", "TITLE-ABS-KEY(", "/exp", "W/", "ti:"]
+    },
+    "Cochrane": {
+      "aliases": ["cochrane", "central", "cochrane/central", "cochrane_central"],
+      "authority_rank": 2,
+      "title_abstract_tag": ":ti,ab,kw",
+      "controlled_vocab_tag": "[mh]",
+      "proximity_syntax": "NEAR/{n}",
+      "year_filter_template": "with Publication Year from {start} to {end}",
+      "supports_mesh": true,
+      "supports_proximity": true,
+      "forbidden_foreign_tokens": ["TITLE-ABS-KEY(", "/exp", "TS=", "W/", "ti:"]
+    },
+    "arXiv": {
+      "aliases": ["arxiv", "arxiv_org", "preprint_arxiv"],
+      "authority_rank": 6,
+      "title_abstract_tag": "abs:",
+      "controlled_vocab_tag": null,
+      "proximity_syntax": null,
+      "year_filter_template": "submittedDate:[{start}01010000 TO {end}12312359]",
+      "supports_mesh": false,
+      "supports_proximity": false,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "[tiab]", "TITLE-ABS-KEY(", "/exp", "NEAR/", "W/", "TS="]
+    },
+    "Crossref": {
+      "aliases": ["crossref", "crossref_api"],
+      "authority_rank": 5,
+      "title_abstract_tag": "query.bibliographic=",
+      "controlled_vocab_tag": null,
+      "proximity_syntax": null,
+      "year_filter_template": "from-pub-date:{start}-01-01,until-pub-date:{end}-12-31",
+      "supports_mesh": false,
+      "supports_proximity": false,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "[tiab]", "TITLE-ABS-KEY(", "/exp", "NEAR/", "W/", "TS=", "TITLE_ABS:"]
+    },
+    "EuropePMC": {
+      "aliases": ["europepmc", "epmc", "europe_pmc"],
+      "authority_rank": 2,
+      "title_abstract_tag": "TITLE_ABS:",
+      "controlled_vocab_tag": "MESH:",
+      "proximity_syntax": null,
+      "year_filter_template": "PUB_YEAR:[{start} TO {end}]",
+      "supports_mesh": true,
+      "supports_proximity": false,
+      "forbidden_foreign_tokens": ["TITLE-ABS-KEY(", "[MeSH Terms]", "/exp", "NEAR/", "W/", "TS="]
+    },
+    "Publisher": {
+      "aliases": ["publisher", "publisher_direct", "journal_export", "ieee", "springer", "elsevier", "acs", "nature", "wiley"],
+      "authority_rank": 1,
+      "title_abstract_tag": "",
+      "controlled_vocab_tag": null,
+      "proximity_syntax": null,
+      "year_filter_template": "{start}-{end}",
+      "supports_mesh": false,
+      "supports_proximity": false,
+      "forbidden_foreign_tokens": ["[MeSH Terms]", "TITLE-ABS-KEY(", "/exp", "TS="]
+    }
+  },
+  "prisma_exclusion_codes": {
+    "E_DUP": "Removed during deterministic cross-database or intra-database deduplication",
+    "E_RET": "Excluded due to explicit retraction or withdrawal notice in source snapshot",
+    "E_META": "Excluded due to unresolvable bibliographic metadata (missing title and identifiers)",
+    "E_POP": "Excluded at screening: population or material system outside review scope",
+    "E_INT": "Excluded at screening: intervention or methodology outside review scope",
+    "E_OUT": "Excluded at screening: outcome metrics not reported",
+    "E_DES": "Excluded at screening: ineligible publication design (editorial/erratum/abstract-only)",
+    "E_TIME": "Excluded at screening: outside specified publication window",
+    "E_LANG": "Excluded at screening: non-target language without translated extract"
+  }
+}

@@ -1,0 +1,3 @@
+# LitMesh PRISMA Federator runtime specification
+python>=3.10
+# Pure standard-library execution; optional PDF readers guarded via ImportError

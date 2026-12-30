@@ -1,71 +1,67 @@
 {
-  "demo": true,
-  "synthetic": true,
-  "case_id": "demo-5c918ff0-nlrp3-saki",
-  "note": "Synthetic, self-contained demo case. Records, DOIs (10.0000/...) and journal metadata are fabricated for testing only.",
-  "topic": "Federated record merging across two bibliographic databases for a review on NLRP3 and septic acute kidney injury",
-  "databases": [
-    {
-      "name": "crossref",
-      "query": "NLRP3 AND sepsis AND acute kidney injury",
-      "status": "ok",
-      "results": [
-        {
-          "title": "NLRP3 inflammasome activation in septic acute kidney injury",
-          "doi": "10.0000/demo.m1",
-          "year": 2019,
-          "authors": ["Li J", "Wang H"],
-          "journal": "Kidney International",
-          "volume": "96",
-          "pages": "101-112",
-          "abstract": "NLRP3 inflammasome activation was measured in tubular cells from patients with septic acute kidney injury."
-        },
-        {
-          "title": "Gasdermin D mediates tubular pyroptosis in sepsis",
-          "doi": "10.0000/demo.m2",
-          "year": 2021,
-          "authors": ["Chen X"],
-          "journal": "Journal of the American Society of Nephrology",
-          "volume": "32",
-          "pages": "2100-2114",
-          "abstract": "Gasdermin D cleavage drove pyroptotic death of tubular epithelial cells in murine sepsis."
-        }
-      ]
-    },
-    {
-      "name": "europepmc",
-      "query": "NLRP3 sepsis acute kidney injury",
-      "status": "ok",
-      "results": [
-        {
-          "title": "NLRP3 inflammasome activation in septic acute kidney injury.",
-          "doi": "10.0000/demo.m1",
-          "pmid": "31000001",
-          "year": 2019,
-          "authors": ["Li J"],
-          "journal": "Kidney Int",
-          "pages": "101-112",
-          "abstract": "NLRP3 inflammasome activation was measured in tubular cells from patients with septic acute kidney injury."
-        },
-        {
-          "title": "Urinary NLRP3 predicts septic acute kidney injury",
-          "doi": "10.0000/demo.m3",
-          "pmid": "33500002",
-          "year": 2023,
-          "authors": ["Zhao Y", "Sun L"],
-          "journal": "Critical Care",
-          "abstract": "Urinary NLRP3 concentrations predicted progression of septic acute kidney injury in a prospective cohort."
-        }
-      ]
-    }
-  ],
+  "case_id": "demo-litmesh-tandem-01",
+  "topic_title": "Perovskite-Silicon Tandem Solar Cell Moisture Barrier Encapsulation (Illustrative Synthetic Example)",
+  "task_instruction": "Audit local PubMed, Scopus, and arXiv snapshots; translate Boolean queries across target databases; deduplicate records via union-find with conflict preservation; produce PRISMA 2020 flow counts and recall accounting; disclose rate-limited databases.",
   "output_contract": {
     "case_id": "string",
-    "status": "string",
-    "result": "object",
+    "status": "answered | partial | insufficient_evidence | input_error",
+    "overlap_summary": "object",
+    "prisma_flow": "object",
+    "queries": "object",
+    "candidates": "array",
+    "coverage_gaps": "array",
+    "reference_graph": "object",
     "evidence": "array",
-    "uncertainty": "array",
-    "errors": "array",
-    "stats": "object"
-  }
+    "uncertainties": "array"
+  },
+  "queries": [
+    {
+      "query_id": "Q-PM-01",
+      "database": "PubMed",
+      "iteration": 1,
+      "hits": 3,
+      "query_string": "TITLE-ABS-KEY(\"perovskite-silicon tandem\" NEAR/3 encapsulation) AND \"Solar Cells\"[MeSH Terms]"
+    },
+    {
+      "query_id": "Q-SC-01",
+      "database": "Scopus",
+      "iteration": 1,
+      "hits": 3,
+      "query_string": "TITLE-ABS-KEY(\"perovskite-silicon tandem\" W/3 encapsulation) AND PUBYEAR > 2021"
+    },
+    {
+      "query_id": "Q-AX-01",
+      "database": "arXiv",
+      "iteration": 1,
+      "hits": 2,
+      "query_string": "(ti:\"perovskite-silicon tandem\" OR abs:\"moisture barrier\") AND submittedDate:[202201010000 TO 202512312359]"
+    }
+  ],
+  "db_status": [
+    {
+      "database": "PubMed",
+      "status": "complete",
+      "note": "Illustrative synthetic snapshot exported in full."
+    },
+    {
+      "database": "Scopus",
+      "status": "complete",
+      "note": "Illustrative synthetic snapshot exported in full."
+    },
+    {
+      "database": "arXiv",
+      "status": "complete",
+      "note": "Illustrative synthetic snapshot exported in full."
+    }
+  ],
+  "reference_graph": [
+    {
+      "citing": "10.1038/s41560-024-88101-2",
+      "cited": "10.1002/aenm.202388102"
+    },
+    {
+      "citing": "10.1038/s41560-024-88101-2",
+      "cited": "10.1126/science.synthetic88099"
+    }
+  ]
 }

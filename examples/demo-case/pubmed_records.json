@@ -1,0 +1,33 @@
+{
+  "database": "PubMed",
+  "articles": [
+    {
+      "pmid": "39881001",
+      "doi": "10.1038/s41560-024-88101-2",
+      "title": "Butyl-rubber edge sealing and fluoropolymer barrier suppress moisture ingress in perovskite-silicon tandem solar cells",
+      "authors": ["Chen, Mei", "Alvarez, Carlos"],
+      "year": 2024,
+      "journal": "Nature Energy",
+      "abstract": "Synthetic demonstration record: encapsulated perovskite-silicon tandem cells pass 2000-hour damp-heat aging at 85 C and 85% RH with 95% efficiency retention."
+    },
+    {
+      "pmid": "39881002",
+      "doi": "10.1002/aenm.202388102",
+      "title": "Atomic layer deposited tin oxide moisture barrier for perovskite-silicon tandem modules",
+      "authors": ["Sato, Kenji", "Okafor, Ada"],
+      "year": 2023,
+      "journal": "Advanced Energy Materials",
+      "abstract": "Synthetic demonstration record: conformal ALD SnO2 buffer reduces water vapor transmission rate below 1e-4 g m-2 day-1."
+    },
+    {
+      "pmid": "39881003",
+      "doi": "10.1016/j.solmat.2022.88103",
+      "title": "Retracted: Unverified hydrophobic silane coating for tandem photovoltaic laminates",
+      "authors": ["Reyes, L."],
+      "year": 2022,
+      "journal": "Solar Energy Materials and Solar Cells",
+      "abstract": "Retraction notice: experimental damp-heat logs could not be verified.",
+      "retracted": true
+    }
+  ]
+}

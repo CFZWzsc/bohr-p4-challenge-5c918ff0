@@ -1,0 +1,11 @@
+{
+  "domain_commentary": "Illustrative overlay note: The PubMed SnO2 study (10.1002/aenm.202388102) and Scopus lead-oxide barrier study were properly separated by the scientific contrast barrier (lead vs tin) and routed to manual_arbitration_queue rather than falsely collapsed. The 2024 online vs 2025 print year disagreement for 10.1038/s41560-024-88101-2 is preserved explicitly under field_conflicts.",
+  "uncertainties": [
+    {
+      "kind": "demonstration_adjudication",
+      "item": "lead_vs_tin_barrier_pair",
+      "detail": "Confirmed chemically distinct oxide layers (SnO2 vs PbOx) remain separate canonical entries.",
+      "resolution": "Retained as two independent studies in PRISMA included set."
+    }
+  ]
+}
