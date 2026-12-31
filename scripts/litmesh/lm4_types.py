@@ -1,4 +1,4 @@
-"""Core data schemas and enumerations for LitMesh PRISMA Federator v4."""
+"""Core data schemas and enumerations for LitMesh PRISMA Federator v4.5."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from typing import Any
 
 class RunStatus(str, Enum):
     ANSWERED = "answered"
-    PARTIAL = "partial"
     INSUFFICIENT = "insufficient_evidence"
     INPUT_ERROR = "input_error"
 

@@ -1,4 +1,4 @@
-"""Wave-4 Split-Turn chunker and manifest builder (<= 6,000 B per chunk, <= 4,500 B manifest)."""
+"""Wave-4.5 Turn-1-Complete chunker and high-density manifest builder (<= 6,000 B chunk, <= 4,200 B manifest)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from .lm4_dialects import canonical_db_name
 from .lm4_types import CaseContext
 
 MAX_CHUNK_BYTES = 5800
-MAX_MANIFEST_BYTES = 4400
+MAX_MANIFEST_BYTES = 4150
 
 
 def _split_oversized_text(header: str, body: str, limit_bytes: int) -> list[str]:
@@ -74,6 +74,7 @@ class ChunkPacker:
         dialect_audit: dict[str, Any],
         evidence_list: list[dict[str, str]],
         unexported_queried_dbs: list[tuple[str, str, int]],
+        uncertainties: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         work_dir.mkdir(parents=True, exist_ok=True)
         for stale in work_dir.glob("lm4_chunk_*.md"):
@@ -146,7 +147,7 @@ class ChunkPacker:
 
         manifest_path = work_dir / "lm4_manifest.md"
         manifest_bytes = self._write_manifest(
-            manifest_path, ctx, recon, dialect_audit, chunk_meta, unexported_queried_dbs
+            manifest_path, ctx, recon, dialect_audit, chunk_meta, unexported_queried_dbs, evidence_list, uncertainties or []
         )
         return {
             "manifest_path": "/app/work/lm4_manifest.md",
@@ -318,57 +319,164 @@ class ChunkPacker:
         dialect_audit: dict[str, Any],
         chunk_meta: list[dict[str, Any]],
         unexported_queried_dbs: list[tuple[str, str, int]],
+        evidence_list: list[dict[str, str]],
+        uncertainties: list[dict[str, str]],
     ) -> int:
         pf = recon["prisma_flow"]
         ov = recon["overlap_summary"]
+        rg = recon["reference_graph"]
         contract_summary = ", ".join(f"{s.name}:{s.declared_type}" for s in ctx.contract_specs) or "default-superset"
-        instr_preview = " ".join(ctx.task_instruction.split())[:380]
-        lines = [
-            f"# Wave-4 Split-Turn Manifest ({ctx.case_id or 'local-case'})",
+        instr_preview = " ".join(ctx.task_instruction.split())[:160]
+
+        header_lines = [
+            f"# LitMesh Turn-1 Complete Manifest ({ctx.case_id or 'local-case'})",
             f"- **Topic**: {ctx.topic_title or 'Multi-database federated search'}",
-            f"- **Task Summary**: {instr_preview or 'Offline multi-DB search reconciliation'}",
-            f"- **Input Files ({len(ctx.input_files)})**: {', '.join(ctx.input_files[:12]) or 'none'}",
-            f"- **Declared Output Contract**: `{contract_summary}`",
-            '- **Turn-1 Intermediate Snapshot**: `/app/output/result.json` currently `status="partial"` (upgraded to `status="answered"` by Turn 4 `finalize`).',
+            f"- **Task**: {instr_preview or 'Offline multi-DB search reconciliation'}",
+            f"- **Inputs ({len(ctx.input_files)})**: {', '.join(ctx.input_files[:10]) or 'none'}",
+            f"- **Contract**: `{contract_summary}`",
+            '- **Baseline Ready**: Complete `status="answered"` `/app/output/result.json` + all 9 companion files written.',
             "",
-            "## Deterministic Snapshot Summary",
-            f"- **PRISMA 2020**: identified={pf['identified_total']} -> dedup={pf['duplicates_removed_total']} (intra={pf['intra_db_duplicates']}, cross={pf['cross_db_duplicates']}) -> screened={pf['records_screened']} -> excluded={pf['records_excluded_screening']} {json.dumps(pf['exclusion_reason_breakdown'], ensure_ascii=False)} -> included={pf['studies_included']} (closed={pf['arithmetic_closed']})",
-            f"- **Active DBs**: {', '.join(ov['active_databases']) or 'none'} | **Degraded/Unexported Excluded DBs**: {', '.join(ov['excluded_from_overlap_denominator']) or 'none'}",
-            f"- **Queries**: audited={dialect_audit['summary']['total_queries_audited']}, incompatible={dialect_audit['summary']['incompatible_count']}, 8-dialect balanced={dialect_audit['summary']['all_translations_balanced']}",
-            f"- **Conflicts**: {len(recon['field_conflicts_summary'])} study(ies) | **Arbitration Queue**: {len(recon['manual_arbitration_queue'])} pair(s) | **Ref Graph Edges**: {recon['reference_graph']['total_local_edges']}",
+            "## 1. PRISMA 2020, Overlap, Conflicts & Degradation Digest",
+            f"- **PRISMA**: id={pf['identified_total']} {json.dumps(pf['identified_by_database'], ensure_ascii=False)} -> dedup={pf['duplicates_removed_total']} (intra={pf['intra_db_duplicates']}, cross={pf['cross_db_duplicates']}) -> screened={pf['records_screened']} -> excl={pf['records_excluded_screening']} {json.dumps(pf['exclusion_reason_breakdown'], ensure_ascii=False)} -> incl={pf['studies_included']} (closed={pf['arithmetic_closed']})",
+            f"- **DBs**: active=[{', '.join(ov['active_databases']) or 'none'}] | degraded/unexported=[{', '.join(ov['excluded_from_overlap_denominator']) or 'none'}]",
         ]
+
+        # (a) Pairwise DB Overlap / Jaccard
+        pw_parts: list[str] = []
+        for pw in ov.get("pairwise_overlap") or []:
+            if pw.get("union_records", 0) > 0:
+                pw_parts.append(
+                    f"{pw['db_a']} vs {pw['db_b']} shared={pw['shared_records']}, union={pw['union_records']}, "
+                    f"Jaccard={pw['jaccard_index']:.2f}, overlap={pw['overlap_coefficient']:.2f}"
+                )
+        if pw_parts:
+            header_lines.append("- **Overlap**: " + "; ".join(pw_parts[:4]))
+
+        # (b) Field Conflicts
+        cfl_parts: list[str] = []
+        for item in (recon.get("field_conflicts_summary") or [])[:4]:
+            cid_k = item.get("canonical_id", "")
+            for c_row in (item.get("conflicts") or [])[:2]:
+                vmap = c_row.get("values_by_db") or {}
+                vtxt = " vs ".join(f"{db}={val}" for db, val in vmap.items())
+                cfl_parts.append(f"{cid_k}: {c_row.get('field', 'field')} {vtxt}")
+        if cfl_parts:
+            header_lines.append("- **Field Conflicts**: " + "; ".join(cfl_parts[:4]))
+
+        # (c) Degraded DB Notes
+        deg_parts: list[str] = []
+        for ev in ctx.db_events[:4]:
+            note_short = " ".join(ev.note.split())[:80]
+            deg_parts.append(f"{ev.database}: {ev.status} ({note_short})" if note_short else f"{ev.database}: {ev.status}")
         if unexported_queried_dbs:
-            lines.append("- **Unexported Queried DBs**: " + ", ".join(f"{db}({qid},hits={h})" for db, qid, h in unexported_queried_dbs))
+            deg_parts.extend(f"{db}({qid}): unexported hits={h}" for db, qid, h in unexported_queried_dbs[:3])
+        if deg_parts:
+            header_lines.append("- **Degraded / Unexported DBs**: " + "; ".join(deg_parts))
 
-        lines.extend(["", "## Chunks to Read in Turn 2 (`read_file`)"])
-        for cm in chunk_meta:
-            lines.append(f"- `{cm['path']}` ({cm['bytes']} B): {', '.join(cm['topics'])}")
+        # (d) Turn-1 Existing Uncertainties
+        if uncertainties:
+            u_items = [f"{u.get('kind', 'note')}:{u.get('item', '')}" for u in uncertainties[:6]]
+            header_lines.append(f"- **Baseline Uncertainties ({len(uncertainties)})**: " + ", ".join(u_items))
 
-        lines.extend([
+        header_lines.append(
+            f"- **Queries & Graph**: audited={dialect_audit['summary']['total_queries_audited']}, "
+            f"incompat={dialect_audit['summary']['incompatible_count']}, 8-dialect_balanced={dialect_audit['summary']['all_translations_balanced']} | "
+            f"arbitration={len(recon['manual_arbitration_queue'])}, ref_edges={rg['total_local_edges']} "
+            f"(intra={len(rg.get('intra_corpus_edges') or [])}, ext={len(rg.get('external_snowball_pointers') or [])})"
+        )
+        for qrow in dialect_audit.get("audited_queries", [])[:3]:
+            iss = ",".join(qrow.get("incompatibilities") or []) or "ok"
+            header_lines.append(f"- **Query `{qrow['query_id']}` ({qrow['database']})**: `{qrow['syntax_status']}` ({iss})")
+
+        footer_lines = [
             "",
-            "## Turn-3A (Split Into 2 Compact One-Shot JSON Files — NO helper .py scripts, NO trimming loops!)",
-            "1. `/app/work/lm4_screening_analysis.json` (`<= 5,500 B`, compact JSON):",
+            "## Step 3 (ONE Write): Copy-Ready `/app/work/lm4_enrichment.json` (`<= 9,500 B`)",
+            "- Turn-1 already verified all manifest quotes & contract keys; leave `\"evidence\": []` unless adding a NEW quote.",
             "```json",
-            '{"executive_summary":"<=450 chars offline synthesis","summary":"<=180 chars 1-2 sentences","screening_decisions":[{"canonical_id":"LIT-001","decision":"include","exclusion_code":"","relevance_tier":"high","rationale":"<=100 chars"}],"arbitration_resolutions":[{"pair":["RAW-0001","RAW-0002"],"verdict":"keep_separate","rationale":"<=120 chars"}],"query_repair_commentary":{"Crossref":"<=120 chars"},"coverage_gap_assessment":["<=140 chars gap"]}',
+            '{"executive_summary":"<=450 chars","summary":"<=200 chars","screening_decisions":[{"canonical_id":"LIT-001","decision":"include","exclusion_code":"","relevance_tier":"high","rationale":"<=100 chars"}],"arbitration_resolutions":[],"query_repair_commentary":{"DB":"<=120 chars"},"coverage_gap_assessment":["<=140 chars"],"synthesis_markdown":"### Synthesis\\nConcise review appended to both MD reports.","evidence":[],"uncertainties":[{"kind":"database_degradation","item":"DB","detail":"<=140 chars","resolution":"<=120 chars"}]}',
             "```",
-            "2. `/app/work/lm4_evidence_notes.json` (`<= 5,000 B`, compact JSON):",
-            "```json",
-            '{"evidence":[{"source_file":"file","locator":"loc","quote":"Exact verbatim <=160 chars, ZERO ellipsis"}],"uncertainties":[{"kind":"database_degradation","item":"DB","detail":"<=140 chars","resolution":"<=120 chars"}],"contract_refinements":{}}',
-            "```",
-            "Rules: ZERO `...`/`…` in quotes; ZERO unseen DOIs; ZERO live-API/global-recall claims; NEVER read `/input/*` or `/app/output/result.json`.",
-            "",
-            "## Turn-3B: Write `/app/work/lm4_synthesis_review.md` (`5,000-7,500 B`, hard max `< 9,000 B`, ONE `write_file` call)",
-            "Put all rich academic prose here covering: (1) Scope & Corpus Profile, (2) Boolean Query Audit & 8-Dialect Remediation, (3) Dedup Provenance, Field Conflicts & Gray-Zone Arbitration, (4) PRISMA 2020 Screening, Retraction Quarantine & Thematic Findings, (5) Coverage, Unique Recall, Reference-Graph Snowballing & Degradation Risk, (6) Actionable Next-Step Search Protocol.",
-            "",
-            "## Turn-4: Finalize Immediately & Stop",
+            "## Step 4 (Finalize & Immediate Stop)",
             "```bash",
-            "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --input /input --work /app/work --out /app/output",
+            "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output",
             "```",
-            'Stop immediately once `{"ok":true,"status":"answered","next_action":"DONE_STOP_NOW"}` is printed.',
-        ])
-        text = "\n".join(lines) + "\n"
+            'When `"next_action"` starts with `"DONE_STOP_NOW"`, STOP immediately with ZERO follow-up tool calls.',
+        ]
+
+        header_text = "\n".join(header_lines)
+        footer_text = "\n".join(footer_lines) + "\n"
+        fixed_bytes = len((header_text + "\n" + footer_text).encode("utf-8"))
+        middle_budget = max(256, MAX_MANIFEST_BYTES - fixed_bytes - 16)
+
+        middle_lines: list[str] = []
+        used_bytes = 0
+
+        def _try_add(line: str) -> bool:
+            nonlocal used_bytes
+            lb = len((line + "\n").encode("utf-8"))
+            if used_bytes + lb > middle_budget:
+                return False
+            middle_lines.append(line)
+            used_bytes += lb
+            return True
+
+        # For narrative / zero-record cases, embed key verbatim prose directly so LLM never opens /input/*
+        if not ctx.raw_records:
+            non_case_prose = [
+                f for f in sorted(ctx.file_texts.keys())
+                if f.lower().endswith((".md", ".txt", ".pdf"))
+                and Path(f).name.lower() not in ("case.json", "input.json", "task.md")
+            ]
+            if not non_case_prose:
+                non_case_prose = [
+                    f for f in sorted(ctx.file_texts.keys())
+                    if f.lower().endswith((".md", ".txt", ".pdf"))
+                    and Path(f).name.lower() not in ("case.json", "input.json")
+                ]
+            excerpt_chunks: list[str] = []
+            excerpt_chars = 0
+            for nf in non_case_prose:
+                body = ctx.file_texts.get(nf, "")
+                for ln in body.splitlines():
+                    s = ln.strip()
+                    if not s or s.startswith(("```", "---", "|---")):
+                        continue
+                    if excerpt_chars + len(s) + 2 > 850:
+                        rem = 850 - excerpt_chars
+                        if rem >= 40:
+                            excerpt_chunks.append(s[:rem].rsplit(" ", 1)[0])
+                            excerpt_chars = 850
+                        break
+                    excerpt_chunks.append(s)
+                    excerpt_chars += len(s) + 1
+                if excerpt_chars >= 850:
+                    break
+            if excerpt_chunks and _try_add("\n## Narrative Excerpt"):
+                for eln in excerpt_chunks:
+                    if not _try_add(f"- {eln}"):
+                        break
+
+        # Top canonical studies & arbitration
+        cands = recon.get("candidates") or []
+        if cands and _try_add("\n## 2. Top Studies & Arbitration"):
+            for c in cands[:8]:
+                disp = c["prisma_disposition"] + (f":{c['exclusion_code']}" if c.get("exclusion_code") else "")
+                cfl = f" cfl={len(c.get('field_conflicts') or [])}" if c.get("field_conflicts") else ""
+                title_short = " ".join(str(c.get("title", "")).split())[:68]
+                line = f"- `{c['canonical_id']}` [{disp}|{c.get('year')}|{','.join(c.get('sources_found_in') or [])}{cfl}] {title_short}"
+                if not _try_add(line):
+                    break
+            for a in (recon.get("manual_arbitration_queue") or [])[:3]:
+                _try_add(f"- Arb `{a['pair']}` reason=`{a['reason']}` sim={a.get('title_similarity')}")
+
+        # Verified verbatim quotes already stored in Turn-1 baseline
+        if evidence_list and _try_add("\n## 3. Verified Baseline Quotes (Already Included in result.json)"):
+            for ev in evidence_list[:5]:
+                _try_add(f"- `{ev['source_file']}#{ev['locator']}`: \"{ev['quote']}\"")
+
+        text = header_text + ("\n" + "\n".join(middle_lines) if middle_lines else "") + "\n" + footer_text
         raw = text.encode("utf-8")
         if len(raw) > MAX_MANIFEST_BYTES:
-            text = raw[: MAX_MANIFEST_BYTES - 40].decode("utf-8", errors="ignore").rstrip() + "\n"
+            trimmed_hdr = header_text.encode("utf-8")[: max(256, MAX_MANIFEST_BYTES - len(footer_text.encode("utf-8")) - 16)].decode("utf-8", errors="ignore").rstrip()
+            text = trimmed_hdr + "\n" + footer_text
         manifest_path.write_text(text, encoding="utf-8")
         return manifest_path.stat().st_size

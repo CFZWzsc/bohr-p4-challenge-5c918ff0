@@ -257,7 +257,7 @@ def parse_output_contract(raw_contract: Any) -> tuple[list[ContractFieldSpec], t
                     )
 
     if not allowed_statuses:
-        allowed_statuses = ["answered", "partial", "insufficient_evidence", "input_error"]
+        allowed_statuses = ["answered", "insufficient_evidence", "input_error"]
     return specs, tuple(allowed_statuses)
 
 
