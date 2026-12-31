@@ -1,27 +1,26 @@
-# Runtime resource descriptor for LitMesh PRISMA Federator
+# Runtime resource descriptor for LitMesh PRISMA Federator (Wave-4 Split-Turn)
 skill:
   name: litmesh-prisma-federator
-  version: "3.0.0"
+  version: "4.1.0"
   entry: SKILL.md
   license: MIT
 
 runtime:
   python: ">=3.10"
-  mode: offline_deterministic
+  mode: offline_deterministic_split_turn
   network: disabled
   stdlib_modules:
     - argparse
     - collections
     - csv
     - dataclasses
-    - difflib
     - enum
-    - hashlib
     - io
     - itertools
     - json
     - pathlib
     - re
+    - tempfile
     - unicodedata
     - xml.etree.ElementTree
     - zlib
@@ -31,16 +30,20 @@ runtime:
 
 entrypoints:
   primary_cli: scripts/run_skill.py
-  turn1_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py run --input /input --work /app/work --out /app/output"
-  turn4_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output"
+  turn1_extract: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py extract --input /input --work /app/work --out /app/output"
+  turn4_finalize: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --input /input --work /app/work --out /app/output"
   selftest_command: "python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py --selftest"
 
 workspace:
   input_dir: /input
   work_dir: /app/work
   output_dir: /app/output
-  brief_file: /app/work/brief.md
-  overlay_file: /app/work/agent_overlay.json
+  manifest_file: /app/work/lm4_manifest.md
+  chunk_glob: /app/work/lm4_chunk_*.md
+  analysis_file: /app/work/lm4_screening_analysis.json
+  evidence_notes_file: /app/work/lm4_evidence_notes.json
+  synthesis_file: /app/work/lm4_synthesis_review.md
+  context_file: /app/work/lm4_pipeline_ctx.json
   primary_output: /app/output/result.json
   companion_outputs:
     - search-strategy-report.md
@@ -58,7 +61,7 @@ assets:
 references:
   - references/boolean_dialects.md
   - references/prisma_reconciliation.md
-  - references/contract_and_overlay.md
+  - references/split_turn_protocol.md
 examples:
   - examples/quickstart.md
   - examples/demo-case

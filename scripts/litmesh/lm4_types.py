@@ -1,4 +1,4 @@
-"""Core domain dataclasses and enumerations for LitMesh PRISMA Federator."""
+"""Core data schemas and enumerations for LitMesh PRISMA Federator v4."""
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ class CaseContext:
     raw_contract: Any
     input_files: list[str]
     file_texts: dict[str, str]
-    paragraphs: list[tuple[str, str, str]]  # (paragraph_id, source_file, text)
+    paragraphs: list[tuple[str, str, str]]
     raw_records: list[RawRecord]
     queries: list[QueryItem]
     db_events: list[DbEvent]

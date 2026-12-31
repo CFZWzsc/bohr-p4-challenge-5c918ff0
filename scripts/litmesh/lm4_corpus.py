@@ -1,4 +1,4 @@
-"""Multi-topology case discovery and offline multi-format bibliographic harvester."""
+"""Multi-topology case discovery and offline multi-format bibliographic corpus ingestor."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from .dialects import canonical_db_name
-from .models import (
+from .lm4_dialects import canonical_db_name
+from .lm4_types import (
     CaseContext,
     ContractFieldSpec,
     DbEvent,
@@ -30,7 +30,7 @@ ARXIV_PATTERN = re.compile(r"\barXiv[:\s]*(\d{4}\.\d{4,5}(?:v\d+)?)\b", re.IGNOR
 RETRACTED_PATTERN = re.compile(r"\b(retracted|retraction\s+notice|withdrawn\s+by\s+publisher)\b", re.IGNORECASE)
 
 IGNORED_DIRS = {"__pycache__", ".git", ".venv", "work", "output"}
-TEMPLATE_FILE_MARKERS = ("overlay", "judgement", "judgment", "draft", "agent_tasks", ".example.")
+TEMPLATE_FILE_MARKERS = (".example.", "sample_screening_analysis", "sample_synthesis_review", "lm4_")
 SUPPORTED_SUFFIXES = {
     ".json", ".jsonl", ".ndjson", ".csv", ".tsv", ".bib", ".ris",
     ".xml", ".md", ".txt", ".pdf",
@@ -114,7 +114,6 @@ def extract_pdf_text_offline(path: Path, rel_name: str, warnings: list[dict[str,
     except OSError as exc:
         warnings.append({"source_file": rel_name, "kind": "pdf_read_error", "detail": str(exc)})
 
-    # Pure stdlib fallback for uncompressed or FlateDecode text streams
     try:
         blob = path.read_bytes()
     except OSError as exc:
@@ -262,8 +261,8 @@ def parse_output_contract(raw_contract: Any) -> tuple[list[ContractFieldSpec], t
     return specs, tuple(allowed_statuses)
 
 
-class SnapshotHarvester:
-    """Discovers case descriptor across 4 input topologies and harvests offline bibliographic exports."""
+class CorpusIngestor:
+    """Discovers case descriptor across 4 input topologies and ingests offline bibliographic exports."""
 
     @staticmethod
     def locate_case_file(input_dir: Path | None, explicit_case: Path | None) -> tuple[Path | None, Path]:
@@ -278,13 +277,11 @@ class SnapshotHarvester:
         if input_dir.is_file():
             return input_dir, input_dir.parent
 
-        # Topology 1 & 2: direct case.json or input.json
         for direct_name in ("case.json", "input.json"):
             cand = input_dir / direct_name
             if cand.is_file():
                 return cand, input_dir
 
-        # Topology 3: nested environment/cases/C01/input.json or cases/*/case.json
         nested_patterns = (
             "environment/cases/*/input.json",
             "environment/cases/*/case.json",
@@ -298,7 +295,6 @@ class SnapshotHarvester:
             if hits:
                 return hits[0], hits[0].parent
 
-        # Last check: any case.json or input.json deeper in tree
         for fname in ("case.json", "input.json"):
             deep = sorted(p for p in input_dir.rglob(fname) if p.is_file())
             if deep:
@@ -306,7 +302,7 @@ class SnapshotHarvester:
 
         return None, input_dir
 
-    def harvest(self, input_dir: Path | None, explicit_case: Path | None = None) -> CaseContext:
+    def ingest(self, input_dir: Path | None, explicit_case: Path | None = None) -> CaseContext:
         case_file, scan_root = self.locate_case_file(input_dir, explicit_case)
         notices: list[dict[str, str]] = []
         warnings: list[dict[str, str]] = []
@@ -349,10 +345,8 @@ class SnapshotHarvester:
         raw_contract = case_obj.get("output_contract")
         contract_specs, allowed_statuses = parse_output_contract(raw_contract)
 
-        # Harvest embedded metadata in case.json (queries, db_status, reference_graph, inline records)
-        self._harvest_case_embedded(case_obj, case_file.name if case_file else "case.json", raw_records, queries, db_events, ref_edges)
+        self._ingest_case_embedded(case_obj, case_file.name if case_file else "case.json", raw_records, queries, db_events, ref_edges)
 
-        # Scan all sibling & nested material files under scan_root
         scanned_files: list[str] = []
         if scan_root.is_dir():
             for fp in sorted(scan_root.rglob("*")):
@@ -369,11 +363,10 @@ class SnapshotHarvester:
                 if case_file is not None and fp.resolve() == case_file.resolve():
                     self._index_paragraphs(rel_name, file_texts.get(case_file.name, ""), paragraphs)
                     continue
-                self._harvest_file(
+                self._ingest_file(
                     fp, rel_name, file_texts, paragraphs, raw_records, queries, db_events, ref_edges, notices, warnings
                 )
 
-        # Deduplicate reference graph edges preserving first occurrence
         dedup_edges: list[RefEdge] = []
         seen_edge_keys: set[tuple[str, str]] = set()
         for edge in ref_edges:
@@ -383,7 +376,6 @@ class SnapshotHarvester:
                 dedup_edges.append(edge)
         ref_edges = dedup_edges
 
-        # Collect all DOIs present anywhere in input files for anti-fabrication checks
         for txt in file_texts.values():
             for m in DOI_PATTERN.finditer(txt):
                 d = normalize_doi(m.group(1))
@@ -393,7 +385,6 @@ class SnapshotHarvester:
             if rec.doi:
                 discovered_dois.add(rec.doi)
 
-        # Synthesize non-executed template query when no queries were supplied under /input
         if not queries and (topic_title or task_instruction):
             seed = topic_title or task_instruction[:120]
             queries.append(
@@ -439,7 +430,7 @@ class SnapshotHarvester:
                 pid = f"P{len(paragraphs) + 1:03d}"
                 paragraphs.append((pid, rel_name, clean))
 
-    def _harvest_case_embedded(
+    def _ingest_case_embedded(
         self,
         case_obj: dict[str, Any],
         src_name: str,
@@ -486,13 +477,12 @@ class SnapshotHarvester:
                     )
                 )
 
-        # Inline records inside case.json / input.json if provided
         for list_key in ("records", "items", "documents", "papers", "results", "studies"):
             val = case_obj.get(list_key)
             if isinstance(val, list) and val and isinstance(val[0], dict):
                 self._extract_json_record_list(val, src_name, "LocalSnapshot", raw_records, ref_edges)
 
-    def _harvest_file(
+    def _ingest_file(
         self,
         fp: Path,
         rel_name: str,
@@ -505,9 +495,7 @@ class SnapshotHarvester:
         notices: list[dict[str, str]],
         warnings: list[dict[str, str]],
     ) -> None:
-        # Skip example overlay / judgement template files BEFORE reading into file_texts or indexing paragraphs
-        low_name = fp.name.lower()
-        if any(skip in low_name for skip in TEMPLATE_FILE_MARKERS):
+        if any(skip in fp.name.lower() for skip in TEMPLATE_FILE_MARKERS):
             return
 
         ext = fp.suffix.lower()
@@ -588,7 +576,7 @@ class SnapshotHarvester:
                 self._extract_json_record_list(items, rel_name, "PubMed" if db_hint == "LocalSnapshot" else db_hint, raw_records, ref_edges)
             case dict() as d:
                 if "queries" in d or "db_status" in d or "reference_graph" in d:
-                    self._harvest_case_embedded(d, rel_name, raw_records, queries, db_events, ref_edges)
+                    self._ingest_case_embedded(d, rel_name, raw_records, queries, db_events, ref_edges)
                 for lk in ("records", "items", "results", "entries", "documents", "papers", "studies"):
                     if isinstance(d.get(lk), list):
                         db_override = canonical_db_name(str(d.get("database") or db_hint))
@@ -637,7 +625,6 @@ class SnapshotHarvester:
             db_raw = str(it.get("database") or it.get("source_db") or it.get("source") or default_db)
             db = canonical_db_name(db_raw)
 
-            # Authors parsing across Crossref, EuropePMC, PubMed, generic formats
             authors: list[str] = []
             raw_auth = it.get("author") or it.get("authors") or it.get("authorString") or it.get("AU") or ""
             if isinstance(raw_auth, list):
@@ -653,7 +640,6 @@ class SnapshotHarvester:
             elif isinstance(raw_auth, str) and raw_auth.strip():
                 authors = [p.strip() for p in re.split(r";|\band\b|,(?=\s*[A-Z][a-z]+)", raw_auth) if p.strip()]
 
-            # Year extraction (handles Crossref issued/published-print/published-online)
             year = (
                 parse_year(it.get("year"))
                 or parse_year(it.get("pubYear"))
@@ -679,13 +665,14 @@ class SnapshotHarvester:
             abstract = re.sub(r"\s+", " ", abstract)
 
             doc_type = str(it.get("type") or it.get("pubType") or it.get("doc_type") or "article").strip().lower()
-            blob_check = f"{title} {abstract} {it.get('update-to', '')} {it.get('status', '')} {it.get('retracted', '')}"
-            retracted = bool(it.get("retracted") or it.get("is_retracted") or RETRACTED_PATTERN.search(blob_check))
+            if arxiv_id or journal.lower() == "arxiv" or "10.48550/arxiv" in doi:
+                doc_type = "preprint"
+            blob_check = f"{title} {abstract} {it.get('update-to', '')} {it.get('status', '')} {it.get('retracted', '')} {doc_type}"
+            retracted = bool(it.get("retracted") or it.get("is_retracted") or doc_type == "retraction" or RETRACTED_PATTERN.search(blob_check))
 
             if not (title or doi or pmid or arxiv_id):
                 continue
 
-            # Harvest embedded Crossref / bibliographic citation edges (item["reference"] / item["references"])
             if ref_edges is not None and doi:
                 raw_refs = it.get("reference") or it.get("references") or []
                 if isinstance(raw_refs, list):
@@ -743,6 +730,8 @@ class SnapshotHarvester:
             pmid = re.sub(r"\D", "", norm_row.get("pmid") or norm_row.get("pubmed_id") or "")
             pmcid = (norm_row.get("pmcid") or "").upper()
             arxiv_id = normalize_arxiv(norm_row.get("arxiv") or norm_row.get("arxiv_id") or "")
+            if not arxiv_id and "arxiv" in doi:
+                arxiv_id = normalize_arxiv(doi)
             if not (title or doi or pmid or arxiv_id):
                 continue
             auth_raw = norm_row.get("authors") or norm_row.get("author") or norm_row.get("au") or ""
@@ -751,6 +740,9 @@ class SnapshotHarvester:
             journal = norm_row.get("journal") or norm_row.get("source_title") or norm_row.get("venue") or norm_row.get("so") or ""
             abstract = norm_row.get("abstract") or norm_row.get("ab") or ""
             db = canonical_db_name(norm_row.get("database") or norm_row.get("source_db") or norm_row.get("source") or db_hint)
+            doc_type = (norm_row.get("doc_type") or norm_row.get("document_type") or "article").lower()
+            if arxiv_id or journal.lower() == "arxiv" or "10.48550/arxiv" in doi:
+                doc_type = "preprint"
             retracted = norm_row.get("retracted", "").lower() in ("true", "1", "yes") or bool(RETRACTED_PATTERN.search(f"{title} {abstract}"))
             raw_records.append(
                 RawRecord(
@@ -767,7 +759,7 @@ class SnapshotHarvester:
                     pmcid=pmcid,
                     arxiv_id=arxiv_id,
                     abstract=abstract,
-                    doc_type=(norm_row.get("doc_type") or norm_row.get("document_type") or "article").lower(),
+                    doc_type=doc_type,
                     retracted=retracted,
                     raw_snippet=(title or doi)[:140],
                 )
@@ -791,9 +783,13 @@ class SnapshotHarvester:
             title = fields.get("title", "")
             doi = normalize_doi(fields.get("doi", ""))
             arxiv_id = normalize_arxiv(fields.get("eprint", "") or fields.get("arxiv", "") or fields.get("url", ""))
+            if not arxiv_id and "arxiv" in doi:
+                arxiv_id = normalize_arxiv(doi)
             if not (title or doi or arxiv_id):
                 continue
-            db = "arXiv" if (arxiv_id and db_hint == "LocalSnapshot") else (
+            journal = fields.get("journal") or fields.get("booktitle") or ("arXiv preprint" if arxiv_id else "")
+            is_preprint = bool(arxiv_id or journal.strip().lower() == "arxiv" or "10.48550/arxiv" in doi or entry_type in ("misc", "unpublished"))
+            db = "arXiv" if (is_preprint and db_hint == "LocalSnapshot") else (
                 "Publisher" if db_hint == "LocalSnapshot" else db_hint
             )
             authors = [a.strip() for a in re.split(r"\s+and\s+", fields.get("author", "")) if a.strip()]
@@ -807,12 +803,12 @@ class SnapshotHarvester:
                     title=title,
                     authors=authors,
                     year=parse_year(fields.get("year")),
-                    journal=fields.get("journal") or fields.get("booktitle") or ("arXiv preprint" if arxiv_id else ""),
+                    journal=journal,
                     doi=doi,
                     pmid=re.sub(r"\D", "", fields.get("pmid", "")),
                     arxiv_id=arxiv_id,
                     abstract=fields.get("abstract", ""),
-                    doc_type="preprint" if (arxiv_id or entry_type in ("misc", "unpublished")) else entry_type,
+                    doc_type="preprint" if is_preprint else entry_type,
                     volume=fields.get("volume", ""),
                     pages=fields.get("pages", ""),
                     retracted=retracted,
@@ -832,6 +828,7 @@ class SnapshotHarvester:
                 rec_no += 1
                 title = " ".join(current.get("TI", []) or current.get("T1", [])).strip()
                 doi = normalize_doi(" ".join(current.get("DO", [])))
+                arxiv_id = normalize_arxiv(doi) if "arxiv" in doi else ""
                 if title or doi:
                     raw_records.append(
                         RawRecord(
@@ -844,7 +841,9 @@ class SnapshotHarvester:
                             year=parse_year(" ".join(current.get("PY", []) or current.get("Y1", []))),
                             journal=" ".join(current.get("JO", []) or current.get("T2", [])).strip(),
                             doi=doi,
+                            arxiv_id=arxiv_id,
                             abstract=" ".join(current.get("AB", [])).strip(),
+                            doc_type="preprint" if arxiv_id else "article",
                             retracted=bool(RETRACTED_PATTERN.search(title)),
                             raw_snippet=(title or doi)[:140],
                         )
@@ -911,28 +910,24 @@ class SnapshotHarvester:
         db_events: list[DbEvent],
         ref_edges: list[RefEdge],
     ) -> None:
-        # Extract embedded BibTeX blocks inside markdown
         if "@" in txt and "title" in txt.lower():
             self._parse_bibtex_file(txt, rel_name, self._infer_db_from_filename(rel_name), raw_records)
 
-        # Extract embedded JSON fenced blocks if present
         for jm in re.finditer(r"```json\s*([\s\S]*?)```", txt, flags=re.IGNORECASE):
             try:
                 sub = json.loads(jm.group(1))
                 if isinstance(sub, dict):
-                    self._harvest_case_embedded(sub, rel_name, raw_records, queries, db_events, ref_edges)
+                    self._ingest_case_embedded(sub, rel_name, raw_records, queries, db_events, ref_edges)
                 elif isinstance(sub, list):
                     self._extract_json_record_list(sub, rel_name, self._infer_db_from_filename(rel_name), raw_records, ref_edges)
             except json.JSONDecodeError:
                 pass
 
-        # Extract markdown/text bibliographic bullet lines mentioning DOI + Title
         db_default = self._infer_db_from_filename(rel_name)
         for ln_no, line in enumerate(txt.splitlines(), start=1):
             stripped = line.strip()
             if not stripped:
                 continue
-            # Citation edge syntax: DOI_A -> DOI_B
             m_edge = re.search(r"(10\.\d{4,9}/\S+)\s*(?:->|→|cites)\s*(10\.\d{4,9}/\S+)", stripped, flags=re.IGNORECASE)
             if m_edge:
                 ref_edges.append(
@@ -943,7 +938,6 @@ class SnapshotHarvester:
                     )
                 )
                 continue
-            # Rate limit / degradation disclosure lines
             if re.search(r"\b(rate[\s_-]?limit|429|quota\s+exhausted|unavailable|timeout|omitted\s+due\s+to)\b", stripped, re.IGNORECASE):
                 for db_kw in ("Scopus", "WebOfScience", "Embase", "PubMed", "Crossref", "EuropePMC", "Cochrane", "arXiv"):
                     if db_kw.lower() in stripped.lower():
@@ -957,7 +951,6 @@ class SnapshotHarvester:
                                     excluded_from_overlap=True,
                                 )
                             )
-            # Markdown record line containing explicit Title + DOI (not already captured by BibTeX/JSON)
             if re.search(r"\bDOI\s*[:=]\s*10\.\d{4,9}/", stripped, re.IGNORECASE) and not stripped.startswith(("doi", "{", '"')):
                 doi = normalize_doi(stripped)
                 if doi and not any(r.doi == doi and r.source_file == rel_name for r in raw_records):

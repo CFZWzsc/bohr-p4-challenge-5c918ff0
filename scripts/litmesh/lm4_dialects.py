@@ -1,4 +1,4 @@
-"""Multi-database Boolean query AST parser, validator, and dialect translator."""
+"""Multi-database Boolean query AST parser, syntax auditor, and 8-dialect translator."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .models import QueryItem
+from .lm4_types import QueryItem
 
 ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
 
@@ -70,7 +70,7 @@ class UnaryNotNode:
 
 @dataclass(frozen=True, slots=True)
 class BinaryOpNode:
-    op: str  # AND | OR | PROX
+    op: str
     left: ExprNode
     right: ExprNode
     distance: int = 0
@@ -356,7 +356,6 @@ class DialectEngine:
         self._db_specs: dict[str, dict[str, Any]] = self._registry.get("databases", {})
 
     def _tokenize(self, query_str: str) -> list[tuple[str, str]]:
-        # Strip explicit year range blocks so core Boolean facets translate cleanly
         stripped = re.sub(
             r"\b(?:AND\s+)?(?:PUB_YEAR|PY|PUBYEAR|submittedDate)\s*(?:>=|<=|>|<|[:=])\s*(?:\[[^\]]+\]|\([^)]+\)|\d{4}\s*[-–]\s*\d{4}|\d{4})",
             " ",

@@ -1,5 +1,5 @@
 {
-  "schema": "litmesh.contract_routing.v3",
+  "schema": "litmesh.contract_routing.v4",
   "ordered_rules": [
     {"patterns": ["provenance_and_changes", "change_log", "audit_log", "modification", "version_log"], "slot": "change_log"},
     {"patterns": ["editable_source", "editable_artifact"], "slot": "editable_sources"},

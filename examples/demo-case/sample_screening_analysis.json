@@ -1,0 +1,35 @@
+{
+  "executive_summary": "Illustrative offline audit across PubMed, Scopus, and arXiv snapshots reconciled 8 raw records into 6 canonical studies (2 duplicates removed across exact DOI and preprint-to-published linking), with 5 studies included and 1 retracted study excluded under E_RET.",
+  "summary": "Reconciled 8 raw records to 6 unique studies (5 included, 1 E_RET excluded) while preserving the lead-vs-tin oxide contrast separation and 2024/2025 publication-year conflict.",
+  "screening_decisions": [
+    {
+      "canonical_id": "LIT-001",
+      "decision": "include",
+      "exclusion_code": "",
+      "relevance_tier": "high",
+      "rationale": "Core damp-heat barrier study verified across PubMed, Scopus, and arXiv preprint (10.1038/s41560-024-88101-2)."
+    }
+  ],
+  "query_repair_commentary": {
+    "PubMed": "Removed non-native TITLE-ABS-KEY and NEAR/3 operators from Q-PM-01 and translated to native [tiab]/[MeSH Terms] syntax."
+  },
+  "coverage_gap_assessment": [
+    "Illustrative Scopus lead-oxide barrier record lacks a DOI (missing_doi_rate=33.3% in Scopus export) and was cleanly isolated from the PubMed SnO2 study via the lead_vs_tin scientific contrast barrier."
+  ],
+  "evidence": [
+    {
+      "source_file": "pubmed_records.json",
+      "locator": "articles[0].abstract",
+      "quote": "Synthetic demonstration record: encapsulated perovskite-silicon tandem cells pass 2000-hour damp-heat aging at 85 C and 85% RH with 95% efficiency retention."
+    }
+  ],
+  "uncertainties": [
+    {
+      "kind": "demonstration_adjudication",
+      "item": "lead_vs_tin_barrier_pair",
+      "detail": "Confirmed chemically distinct oxide layers (SnO2 vs PbOx) remain separate canonical entries.",
+      "resolution": "Retained as two independent studies in PRISMA included set."
+    }
+  ],
+  "contract_refinements": {}
+}

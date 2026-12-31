@@ -1,4 +1,4 @@
-"""Deterministic union-find deduplication, PRISMA 2020 ledger, and overlap accounting."""
+"""Deterministic union-find deduplication, PRISMA 2020 flow accounting, and overlap metrics."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any
 
-from .models import CaseContext, ExclusionCode, FieldState, MatchTier, RawRecord
+from .lm4_types import CaseContext, ExclusionCode, FieldState, MatchTier, RawRecord
 
 AUTHORITY_ORDER: dict[str, int] = {
     "Publisher": 1,
@@ -34,6 +34,11 @@ CONTRAST_ANTONYM_PAIRS: tuple[tuple[str, str], ...] = (
     ("iron", "cobalt"),
     ("gold", "silver"),
     ("co2", "co"),
+    ("ordered", "disordered"),
+    ("amorphous", "crystalline"),
+    ("aqueous", "nonaqueous"),
+    ("sulfide", "oxide"),
+    ("dry", "wet"),
 )
 
 JOURNAL_ABBREV_CANON: dict[str, str] = {
@@ -44,9 +49,28 @@ JOURNAL_ABBREV_CANON: dict[str, str] = {
     "jacs": "journal of the american chemical society",
     "adv mater": "advanced materials",
     "adv energy mater": "advanced energy materials",
+    "adv funct mater": "advanced functional materials",
     "energy environ sci": "energy & environmental science",
+    "energy storage mater": "energy storage materials",
     "acs energy lett": "acs energy letters",
+    "chem mater": "chemistry of materials",
     "j power sources": "journal of power sources",
+    "angew chem int ed": "angewandte chemie international edition",
+}
+
+
+META_TASK_STOPWORDS: set[str] = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "without", "all",
+    "audit", "deduplicate", "deduplication", "federated", "multi", "database", "databases",
+    "snapshot", "snapshots", "offline", "local", "records", "record", "query", "queries",
+    "syntax", "translation", "translate", "overlap", "jaccard", "prisma", "coverage", "gaps",
+    "missing", "doi", "dois", "borderline", "study", "studies", "unique", "scientific", "raw",
+    "crossref", "europepmc", "publisher", "scopus", "webofscience", "pubmed", "embase",
+    "cochrane", "arxiv", "reference", "graph", "rate", "limit", "http", "429", "retracted",
+    "independent", "execute", "deliver", "outputs", "required", "fabricating", "disclosure",
+    "disclose", "retrieval", "search", "merge", "merging", "field", "fields", "provenance",
+    "conflict", "conflicts", "metrics", "exact", "pairwise", "retained", "pointers", "full",
+    "texts", "logs", "log", "organizer", "build", "ledger", "illustrative", "synthetic", "example",
 }
 
 
@@ -108,7 +132,6 @@ def extract_first_surname(authors: list[str]) -> str:
     parts = [p for p in re.split(r"\s+", first) if p]
     if not parts:
         return ""
-    # Handle "Surname AB" vs "Given Surname"
     if len(parts) >= 2 and len(re.sub(r"[^A-Za-z]", "", parts[-1])) <= 2 and parts[-1].isupper():
         return re.sub(r"[^a-z\u4e00-\u9fff]", "", parts[0].lower())
     return re.sub(r"[^a-z\u4e00-\u9fff]", "", parts[-1].lower())
@@ -121,6 +144,8 @@ def canonical_journal(name: str) -> str:
 
 def is_preprint_record(rec: RawRecord) -> bool:
     if rec.database == "arXiv" or rec.doc_type == "preprint":
+        return True
+    if rec.journal.strip().lower() == "arxiv":
         return True
     if rec.arxiv_id and not rec.doi:
         return True
@@ -145,8 +170,8 @@ def _cluster_has_distinct_published_doi(dsu: DisjointSet, recs: list[RawRecord],
     return bool(dois_i and dois_j and dois_i.isdisjoint(dois_j))
 
 
-class PrismaReconciler:
-    """Executes union-find deduplication, precedence merging, PRISMA 2020 flow, and coverage accounting."""
+class PrismaEngine:
+    """Executes union-find deduplication, non-preprint precedence merging, PRISMA 2020 flow, and coverage accounting."""
 
     def reconcile(self, ctx: CaseContext) -> dict[str, Any]:
         recs = ctx.raw_records
@@ -154,8 +179,18 @@ class PrismaReconciler:
         dsu = DisjointSet(n)
         merge_edges: list[dict[str, Any]] = []
         arbitration_queue: list[dict[str, Any]] = []
+        seen_arb_pairs: set[tuple[str, str]] = set()
 
-        # Tier 1: Exact strong identifiers (DOI, PMID, PMCID, arXiv) with title sanity barrier
+        def _queue_arbitration(entry: dict[str, Any]) -> None:
+            p = entry.get("pair") or []
+            if len(p) == 2:
+                pk = (min(p[0], p[1]), max(p[0], p[1]))
+                if pk in seen_arb_pairs:
+                    return
+                seen_arb_pairs.add(pk)
+            arbitration_queue.append(entry)
+
+        # Tier 1: Exact strong identifiers (DOI, PMID, PMCID, arXiv) with title-sanity barrier
         id_buckets: list[tuple[str, MatchTier, dict[str, list[int]]]] = [
             ("doi", MatchTier.EXACT_DOI, defaultdict(list)),
             ("pmid", MatchTier.EXACT_PMID, defaultdict(list)),
@@ -180,22 +215,24 @@ class PrismaReconciler:
                 for other in indices[1:]:
                     sim = title_token_dice(recs[anchor].title, recs[other].title)
                     if recs[anchor].title and recs[other].title and sim < 0.40:
-                        arbitration_queue.append(
+                        _queue_arbitration(
                             {
                                 "pair": [recs[anchor].raw_id, recs[other].raw_id],
                                 "reason": f"identifier_conflict_{field_key}_low_title_similarity",
                                 "identifier": id_val,
                                 "title_similarity": round(sim, 3),
+                                "titles": [recs[anchor].title[:100], recs[other].title[:100]],
                                 "resolution_needed": "manual_verification_before_merge",
                             }
                         )
                         continue
                     if _cluster_has_distinct_published_doi(dsu, recs, anchor, other):
-                        arbitration_queue.append(
+                        _queue_arbitration(
                             {
                                 "pair": [recs[anchor].raw_id, recs[other].raw_id],
                                 "reason": "distinct_published_dois_blocked_transitive_merge",
                                 "title_similarity": round(sim, 3),
+                                "titles": [recs[anchor].title[:100], recs[other].title[:100]],
                                 "resolution_needed": "verify_distinct_publications",
                             }
                         )
@@ -211,7 +248,7 @@ class PrismaReconciler:
                             }
                         )
 
-        # Tier 2 & 3: Preprint-to-published & fuzzy normalized-title + first-author + year
+        # Tier 2 & 3: Preprint-to-published & fuzzy bibliographic matching + borderline/contrast arbitration
         for i, j in itertools.combinations(range(n), 2):
             if dsu.find(i) == dsu.find(j):
                 continue
@@ -219,31 +256,35 @@ class PrismaReconciler:
             if not (ri.title and rj.title):
                 continue
             sim = title_token_dice(ri.title, rj.title)
-            if sim < 0.72:
+            if sim < 0.58:
                 continue
 
             contrast = has_scientific_contrast(ri.title, rj.title)
             if contrast:
-                arbitration_queue.append(
+                _queue_arbitration(
                     {
                         "pair": [ri.raw_id, rj.raw_id],
                         "reason": f"scientific_contrast_barrier:{contrast}",
                         "title_similarity": round(sim, 3),
-                        "titles": [ri.title[:90], rj.title[:90]],
+                        "titles": [ri.title[:100], rj.title[:100]],
+                        "databases": [ri.database, rj.database],
                         "resolution_needed": "keep_separate_unless_confirmed_same_study",
                     }
                 )
                 continue
 
             if _cluster_has_distinct_published_doi(dsu, recs, i, j):
-                arbitration_queue.append(
-                    {
-                        "pair": [ri.raw_id, rj.raw_id],
-                        "reason": "distinct_published_dois_similar_title",
-                        "title_similarity": round(sim, 3),
-                        "resolution_needed": "verify_companion_or_follow_up_study",
-                    }
-                )
+                if sim >= 0.72:
+                    _queue_arbitration(
+                        {
+                            "pair": [ri.raw_id, rj.raw_id],
+                            "reason": "distinct_published_dois_similar_title",
+                            "title_similarity": round(sim, 3),
+                            "titles": [ri.title[:100], rj.title[:100]],
+                            "databases": [ri.database, rj.database],
+                            "resolution_needed": "verify_companion_or_follow_up_study",
+                        }
+                    )
                 continue
 
             s_i, s_j = extract_first_surname(ri.authors), extract_first_surname(rj.authors)
@@ -273,42 +314,44 @@ class PrismaReconciler:
                             "basis": f"title_dice={sim:.3f},year_diff={year_diff}",
                         }
                     )
-            else:
-                arbitration_queue.append(
+            elif sim >= 0.62:
+                _queue_arbitration(
                     {
                         "pair": [ri.raw_id, rj.raw_id],
                         "reason": "gray_zone_fuzzy_match",
                         "title_similarity": round(sim, 3),
                         "year_diff": year_diff,
                         "author_match": author_ok,
+                        "titles": [ri.title[:100], rj.title[:100]],
+                        "databases": [ri.database, rj.database],
                         "resolution_needed": "human_screening_adjudication",
                     }
                 )
 
-        # Build merged canonical records with field-precedence resolution & conflict tracking
         clusters = dsu.clusters()
         edge_lookup: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for me in merge_edges:
             edge_lookup[me["left"]].append(me)
             edge_lookup[me["right"]].append(me)
 
-        # Reference graph degrees
         in_degree: Counter[str] = Counter()
         out_degree: Counter[str] = Counter()
         for edge in ctx.ref_edges:
             out_degree[edge.citing.lower()] += 1
             in_degree[edge.cited.lower()] += 1
 
-        task_terms = set(re.findall(r"[a-z0-9\u4e00-\u9fff]{3,}", f"{ctx.topic_title} {ctx.task_instruction}".lower()))
+        topic_raw_terms = set(re.findall(r"[a-z0-9\u4e00-\u9fff]{3,}", ctx.topic_title.lower())) - META_TASK_STOPWORDS
+        instr_raw_terms = set(re.findall(r"[a-z0-9\u4e00-\u9fff]{3,}", ctx.task_instruction.lower())) - META_TASK_STOPWORDS
+        task_terms = topic_raw_terms if len(topic_raw_terms) >= 3 else (topic_raw_terms | instr_raw_terms)
         raw_candidates: list[dict[str, Any]] = []
         intra_db_dups = 0
         cross_db_dups = 0
 
         for cluster_idx, member_indices in enumerate(clusters.values(), start=1):
             members = [recs[k] for k in member_indices]
-            members.sort(key=lambda r: (AUTHORITY_ORDER.get(r.database, 9), r.raw_id))
+            # Published journal records ALWAYS take field precedence over preprints regardless of source file
+            members.sort(key=lambda r: (1 if is_preprint_record(r) else 0, AUTHORITY_ORDER.get(r.database, 9), r.raw_id))
 
-            # Split intra-database vs cross-database duplicates accurately
             db_counts_in_cluster = Counter(m.database for m in members)
             c_intra = sum(cnt - 1 for cnt in db_counts_in_cluster.values() if cnt > 1)
             c_cross = max(0, len(db_counts_in_cluster) - 1)
@@ -318,7 +361,6 @@ class PrismaReconciler:
             merged = self._merge_cluster(cluster_idx, members, edge_lookup, in_degree, task_terms)
             raw_candidates.append(merged)
 
-        # Deterministic 6-key ranking: non-retracted -> relevance -> source_db_count -> local_in_degree -> year -> id
         raw_candidates.sort(
             key=lambda c: (
                 1 if c["retracted_flag"] else 0,
@@ -333,7 +375,6 @@ class PrismaReconciler:
             cand["rank"] = rank_idx
             cand["canonical_id"] = f"LIT-{rank_idx:03d}"
 
-        # PRISMA 2020 screening disposition with structured reason codes
         excl_counter: Counter[str] = Counter()
         included_count = 0
         excluded_screening_count = 0
@@ -359,7 +400,6 @@ class PrismaReconciler:
         duplicates_total = n - len(raw_candidates)
         assert duplicates_total == intra_db_dups + cross_db_dups
 
-        # Per-database statistics & pairwise overlap (excluding degraded/unexported DBs from denominator!)
         excluded_dbs = sorted({ev.database for ev in ctx.db_events if ev.excluded_from_overlap})
         active_dbs = sorted({r.database for r in recs} - set(excluded_dbs))
         per_db_stats: dict[str, dict[str, Any]] = {}
@@ -402,10 +442,13 @@ class PrismaReconciler:
                 }
             )
 
-        # Reference graph resolution (intra-corpus vs external local pointers)
         corpus_dois = {c["doi"].lower(): c["canonical_id"] for c in raw_candidates if c["doi"] not in ("", FieldState.NOT_REPORTED.value)}
         intra_edges: list[dict[str, str]] = []
-        external_pointers: list[dict[str, str]] = []
+        external_pointers: list[dict[str, Any]] = []
+        ext_cited_counts: Counter[str] = Counter()
+        for edge in ctx.ref_edges:
+            if edge.cited.lower() not in corpus_dois:
+                ext_cited_counts[edge.cited.lower()] += 1
         for edge in ctx.ref_edges:
             src_cid = corpus_dois.get(edge.citing.lower(), "")
             tgt_cid = corpus_dois.get(edge.cited.lower(), "")
@@ -415,7 +458,9 @@ class PrismaReconciler:
                 external_pointers.append(
                     {
                         "citing": edge.citing,
+                        "citing_id": src_cid or "external",
                         "cited": edge.cited,
+                        "local_cited_by_count": ext_cited_counts.get(edge.cited.lower(), 1),
                         "status": "local_graph_pointer_only_fulltext_not_provided",
                     }
                 )
@@ -481,7 +526,6 @@ class PrismaReconciler:
         provenance: dict[str, str] = {}
         conflicts: list[dict[str, Any]] = []
 
-        # Title: highest-authority non-empty title
         title = FieldState.NOT_REPORTED.value
         for m in members:
             if m.title:
@@ -489,7 +533,6 @@ class PrismaReconciler:
                 provenance["title"] = m.database
                 break
 
-        # Authors: richest author list from highest authority
         authors: list[str] = []
         best_auth_src = ""
         for m in members:
@@ -499,7 +542,6 @@ class PrismaReconciler:
         if best_auth_src:
             provenance["authors"] = best_auth_src
 
-        # Year: precedence + explicit conflict detection
         years_by_db: dict[str, int] = {}
         for m in members:
             if m.year is not None and m.database not in years_by_db:
@@ -519,15 +561,18 @@ class PrismaReconciler:
                     }
                 )
 
-        # Journal: precedence + abbreviation equivalence aware conflict detection
         journals_by_db: dict[str, str] = {}
         for m in members:
             if m.journal and m.database not in journals_by_db:
                 journals_by_db[m.database] = m.journal
         chosen_journal = FieldState.NOT_REPORTED.value
         if journals_by_db:
-            first_jdb = next(iter(journals_by_db))
-            chosen_journal = journals_by_db[first_jdb]
+            non_preprint_jdbs = [(m.database, m.journal) for m in members if m.journal and not is_preprint_record(m)]
+            if non_preprint_jdbs:
+                first_jdb, chosen_journal = non_preprint_jdbs[0]
+            else:
+                first_jdb = next(iter(journals_by_db))
+                chosen_journal = journals_by_db[first_jdb]
             provenance["journal"] = first_jdb
             canon_vals = {canonical_journal(v) for v in journals_by_db.values() if "arxiv" not in v.lower()}
             if len(canon_vals) > 1:
@@ -540,7 +585,6 @@ class PrismaReconciler:
                     }
                 )
 
-        # Identifiers: prefer published journal DOI over preprint DOI, preserve all aliases
         pub_dois = [m.doi for m in members if m.doi and not is_preprint_record(m)]
         all_dois = sorted({m.doi for m in members if m.doi})
         doi = pub_dois[0] if pub_dois else (all_dois[0] if all_dois else FieldState.NOT_REPORTED.value)
@@ -569,7 +613,6 @@ class PrismaReconciler:
         if arxiv_id:
             provenance["arxiv_id"] = next(m.database for m in members if m.arxiv_id == arxiv_id)
 
-        # Abstract: longest informative abstract
         abstract = ""
         abs_src = ""
         for m in members:
@@ -584,7 +627,6 @@ class PrismaReconciler:
         raw_ids = [m.raw_id for m in members]
         source_locs = [f"{m.database}:{m.source_file}#{m.locator}" for m in members]
 
-        # Determine merge tier & confidence
         member_edges = [e for rid in raw_ids for e in edge_lookup.get(rid, []) if e["left"] in raw_ids and e["right"] in raw_ids]
         if len(members) == 1:
             merge_basis = MatchTier.SINGLETON.value
@@ -596,7 +638,6 @@ class PrismaReconciler:
             merge_basis = MatchTier.FUZZY_BIBLIO.value
             merge_conf = 0.9
 
-        # Anti-clickbait relevance score: abstract weighted 2.2x over title-only overlap
         title_toks = set(normalize_title(title).split()) if title != FieldState.NOT_REPORTED.value else set()
         abs_toks = set(normalize_title(abstract).split()) if abstract else set()
         t_hits = len(title_toks & task_terms)
@@ -606,10 +647,12 @@ class PrismaReconciler:
         if not abs_toks and t_hits > 0:
             raw_rel *= 0.75
         doc_type = members[0].doc_type
-        type_mult = 0.05 if retracted_flag else (0.90 if doc_type == "preprint" else (0.65 if "review" in doc_type else 1.0))
-        rel_score = round(min(1.0, raw_rel * type_mult + (0.08 * len(sources_found))), 4)
-
         cit_deg = in_degree.get(doi.lower(), 0) if doi != FieldState.NOT_REPORTED.value else 0
+        type_mult = 0.05 if retracted_flag else (0.90 if doc_type == "preprint" else (0.65 if "review" in doc_type else 1.0))
+        doi_bonus = 0.05 if (doi != FieldState.NOT_REPORTED.value and not retracted_flag) else 0.0
+        cit_bonus = 0.06 * min(cit_deg, 4) if not retracted_flag else 0.0
+        db_bonus = (0.12 * len(sources_found)) if not retracted_flag else 0.02
+        rel_score = round(min(1.0, raw_rel * type_mult + db_bonus + doi_bonus + cit_bonus), 4)
 
         return {
             "canonical_id": f"LIT-{cluster_idx:03d}",
@@ -624,7 +667,8 @@ class PrismaReconciler:
             "pmcid": pmcid or FieldState.NOT_REPORTED.value,
             "arxiv_id": arxiv_id or FieldState.NOT_REPORTED.value,
             "abstract_available": bool(abstract),
-            "abstract_preview": abstract[:220] if abstract else FieldState.NOT_REPORTED.value,
+            "abstract_full": abstract if abstract else FieldState.NOT_REPORTED.value,
+            "abstract_preview": abstract[:240] if abstract else FieldState.NOT_REPORTED.value,
             "doc_type": doc_type,
             "sources_found_in": sources_found,
             "raw_record_ids": raw_ids,
@@ -636,6 +680,7 @@ class PrismaReconciler:
             "retracted_flag": retracted_flag,
             "local_citation_in_degree": cit_deg,
             "relevance_score": rel_score,
+            "relevance_tier": "excluded_retracted" if retracted_flag else ("high" if rel_score >= 0.45 else ("medium" if rel_score >= 0.25 else "low")),
             "prisma_disposition": "included",
             "exclusion_code": "",
             "exclusion_rationale": "",

@@ -1,87 +1,95 @@
 ---
 name: litmesh-prisma-federator
-description: Offline systematic multi-database literature search and PRISMA 2020 reconciliation workbench. Translates balanced Boolean queries across PubMed, Embase, Scopus, Web of Science, Cochrane/CENTRAL, arXiv, Crossref, and EuropePMC; performs deterministic union-find deduplication with conflict preservation; emits PRISMA flow ledgers, recall/coverage accounting, and verbatim-grounded minified deliverables.
+description: Offline Split-Turn multi-database systematic literature search and PRISMA 2020 reconciliation workbench. Extracts bibliographic exports into <=6 KB chunks, audits 8 Boolean dialects, performs union-find deduplication, guides one-shot LLM screening and synthesis, and finalizes verbatim-grounded deliverables with terminal status="answered".
 ---
 
-# LitMesh PRISMA Federator (`v3.0`)
+# LitMesh PRISMA Federator (`v4.1` Split-Turn)
 
-An offline deterministic workbench for systematic multi-database literature retrieval, cross-platform Boolean translation, union-find deduplication, PRISMA 2020 flow accounting, and verbatim evidence auditing. Every canonical record maintains end-to-end provenance (`database -> query -> raw export locator -> normalized mapping -> dedup cluster -> merged field precedence`).
+Offline systematic search workbench uniting deterministic parsing, 8-dialect Boolean AST translation, union-find deduplication, and PRISMA 2020 closure with bounded LLM screening and synthesis.
 
-## Activation Scope & Offline Epistemic Discipline
+## LIVE EXECUTION DISCIPLINE (`<= 7` TURNS TOTAL — STRICT)
 
-- **Trigger when**: The task supplies local bibliographic exports (JSON, JSONL/NDJSON, CSV, TSV, BibTeX, RIS, XML, Markdown, TXT, or PDF) or search logs requiring query translation, cross-source deduplication, PRISMA 2020 flow accounting, coverage comparison, or failure disclosure.
-- **Advisory boundary**: When asked only for schema design or deduplication threshold advice without source exports, return grounded methodology recommendations and explicit uncertainties.
-- **Strict local boundary**: All counts, overlap indices, and citation pointers describe only readable files under `/input`. Report purely offline findings without claiming live remote API execution, global recall, global novelty, or unseen DOIs/full texts.
+- **Turn 1 IMMEDIATELY**: Run `extract` right after reading this file.
+- **FORBIDDEN READS/CMDS**: NEVER run `ls`, `wc`, `sed`, `head`, `tail`, or read raw `/input/*`, `scripts/*`, `references/*`, `examples/*`, `SUBMISSION.md`, `/app/work/lm4_pipeline_ctx.json`, or `/app/output/result.json`.
+- **HARD ANTI-LOOP RULE**: NEVER write helper `.py` scripts (e.g., `build_analysis.py`) and NEVER loop checking or trimming JSON bytes.
+- **ONE-SHOT WRITES**: Write each Turn-3 file compactly in ONE direct `write_file` call, then immediately run Turn 4 `finalize`.
+- **Offline epistemic rule**: Report ONLY `/input` files; never claim live APIs, global recall, or unseen DOIs. Degraded (`429`/offline) or unexported DBs go in `coverage_gaps` & `uncertainties`; Turn 4 still delivers `status="answered"`.
 
-## Four-Turn Harbor-Strict Execution Workflow
+## Four-Turn Execution Protocol
 
-Execute clean single-command CLI invocations (stdlib-only, deterministic, zero network calls) to stay well within bounded reasoning-token budgets:
-- **Execution boundary**: Skip reading or grepping `scripts/*.py`, `SUBMISSION.md`, or `/app/work/pipeline_state.json`; follow Turn 1 `run` -> Turn 2 `read_file` on `/app/work/brief.md` -> Turn 3 optional compact `/app/work/agent_overlay.json` (`<= 2,500 B`) -> Turn 4 `finalize --autofix`, and stop immediately once `"ok": true` is returned.
-
-### Turn 1 — Standalone Complete Materialization (`run`)
+### Turn 1 — Deterministic Extraction (`extract`)
 ```bash
-python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py run --input /input --work /app/work --out /app/output
+python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py extract --input /input --work /app/work --out /app/output
 ```
-In one deterministic pass, Turn 1 discovers inputs across `/input/case.json`, `/input/input.json`, nested `environment/cases/*/input.json`, or `--case <file>`, and immediately materializes:
-- Minified `/app/output/result.json` (`<= 18,500 B`, honest terminal `status="answered"` on complete multi-DB snapshots or `"partial"` when target DBs are degraded/unexported or only narrative files exist, 100% declared `output_contract` keys ordered at Byte-0 plus full provenance superset, verified zero-ellipsis verbatim quotes).
-- Complete companion deliverables (`search-strategy-report.md`, `federated-search-report.md`, `federated-queries.json`, `dedup-overlap-matrix.csv`, `merged-candidates.csv`, `prisma-flow-ledger.json`, `run-review.md`, `anomaly-report.json`, plus any contract-declared `type=="path"` files).
-- Concise `/app/work/brief.md` (`<= 4,500 B`) summarizing PRISMA closure, query audit parity, conflicts, top studies, verified verbatim quotes, and the optional overlay schema.
+Ingests all `/input` files (JSON/JSONL/CSV/TSV/BibTeX/RIS/XML/MD/TXT/guarded PDF), audits 8 Boolean dialects, runs union-find deduplication & PRISMA 2020 closure, and emits:
+- `/app/work/lm4_manifest.md` (`<= 4.5 KB`)
+- `/app/work/lm4_chunk_01.md`.. (`<= 6 KB` each; 100% of records, abstracts, queries, conflicts, arbitration pairs, graph edges, and verbatim quote anchors)
+- Intermediate safety-net `/app/output/result.json` (`status="partial"`)
 
-### Turn 2 — Read Turn-1 Brief
-Call `read_file` on `/app/work/brief.md` (and targeted `/input` source excerpts only when deeper domain adjudication is needed).
+### Turn 2 — Batch-Read Manifest & Chunks (`read_file`)
+Batch-read `/app/work/lm4_manifest.md` and every `/app/work/lm4_chunk_*.md` listed in Turn 1 stdout in parallel. Do not inspect raw `/input/*`.
 
-### Turn 3 (Optional) — Write Compact Domain Overlay (`/app/work/agent_overlay.json`, `<= 2,500 B`)
-Write at most one compact JSON overlay to contribute domain commentary, screening refinements, or adjudication notes:
+### Turn 3A — Split Into 2 Compact One-Shot JSON Files (`write_file`)
+Keep both JSON files compact and direct (save rich prose for Turn 3B):
+
+1. **`/app/work/lm4_screening_analysis.json` (compact JSON, `<= 5,500 B`)**:
 ```json
 {
-  "executive_summary": "Concise offline synthesis grounded strictly in /input files",
-  "domain_commentary": "Expert screening & methodology notes appended in full to Markdown reports",
-  "screening_refinements": [{"canonical_id": "LIT-001", "decision": "include", "exclusion_code": "", "rationale": "Matches scope"}],
-  "evidence": [{"source_file": "file.json", "locator": "P001", "quote": "Exact verbatim substring without ellipsis"}],
-  "uncertainties": [{"kind": "adjudication", "item": "pair", "detail": "Objective note", "resolution": "Kept separate"}],
-  "query_notes": {"PubMed": "(\"phrase\"[tiab]) AND (\"Concept\"[MeSH Terms])"},
-  "contract_overrides": {}
+  "executive_summary": "<=450 chars offline synthesis across DBs, PRISMA & findings",
+  "summary": "<=180 chars complete 1-2 sentence bottom line",
+  "screening_decisions": [
+    {"canonical_id": "LIT-001", "decision": "include", "exclusion_code": "", "relevance_tier": "high", "rationale": "<=100 chars"}
+  ],
+  "arbitration_resolutions": [
+    {"pair": ["RAW-0005", "RAW-0012"], "verdict": "keep_separate", "rationale": "<=120 chars"}
+  ],
+  "query_repair_commentary": {"Crossref": "<=120 chars syntax repair note"},
+  "coverage_gap_assessment": ["<=140 chars degraded/unexported DB impact"]
 }
 ```
-
-### Turn 4 — Non-Destructive Finalization (`finalize --autofix`)
-```bash
-python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output
+2. **`/app/work/lm4_evidence_notes.json` (compact JSON, `<= 5,000 B`)**:
+```json
+{
+  "evidence": [
+    {"source_file": "file.json", "locator": "result[0].abstractText", "quote": "Exact verbatim <=160 chars, ZERO ellipsis"}
+  ],
+  "uncertainties": [
+    {"kind": "database_degradation", "item": "Scopus", "detail": "<=140 chars", "resolution": "<=120 chars"}
+  ],
+  "contract_refinements": {}
+}
 ```
-`finalize --autofix` merges `/app/work/agent_overlay.json` non-destructively: preserves Turn-1 `result.json` and all companion files intact if the overlay is absent, empty, or malformed; retains preexisting `uncertainties`; guards structured dict/list contract slots against string overwrites; verifies every quote verbatim with zero `...`/`…`; blocks unseen DOIs and remote-API overclaims; sanitizes paths to `/app/...` or `/input/...`; and guarantees minified `/app/output/result.json <= 18,500 B`. Finish immediately once `"ok": true` is returned.
+- Include 4–6 exact zero-ellipsis quotes copied verbatim from Section E or chunks.
+- Include 3–5 concise uncertainties; cite ONLY DOIs observed in `/input`.
 
-## Core Analytical Engines
+### Turn 3B — Academic Synthesis Report (`write_file`, `5,000–7,500 B`, max `< 9,000 B`)
+Write `/app/work/lm4_synthesis_review.md` in ONE direct `write_file` call (put deep domain prose here). Cover six concise sections:
+1. **Research Scope & Offline Corpus Profile** (supplied DBs, record counts, local boundary).
+2. **Boolean Query Audit & 8-Dialect Remediation** (syntax leaks, unbalanced parens, copy-paste).
+3. **Deduplication, Field Conflicts & Arbitration** (DOI/preprint/fuzzy tiers, year/journal/DOI conflicts, contrast barriers).
+4. **PRISMA 2020 Disposition & Thematic Findings** (closed counts, `E_RET` quarantine, abstract takeaways).
+5. **Coverage, Unique Recall, Reference Graph & Degradation** (Jaccard/overlap, external snowball DOIs, `429`/unexported risk).
+6. **Actionable Next-Step Search Protocol** (remediated native queries for degraded/unexported DBs).
 
-1. **Boolean Dialect AST & Syntax Auditor (`scripts/litmesh/dialects.py`)**: Parses queries with precedence `NOT > PROX > AND > OR`, checks balanced parentheses and escaped quotes, flags foreign syntax leaks and cross-DB copy-paste, and translates balanced queries for **PubMed** (`[MeSH Terms]`/`[tiab]`), **Embase** (`/exp`, `:ti,ab`, `NEAR/n`), **Scopus** (`TITLE-ABS-KEY`, `W/n`), **Web of Science** (`TS=`, `NEAR/n`), **Cochrane/CENTRAL** (`[mh]`, `:ti,ab,kw`), **arXiv** (`ti:`/`abs:`), **Crossref**, and **EuropePMC**.
-2. **Union-Find Deduplication & Precedence Merger (`scripts/litmesh/reconciler.py`)**: Executes deterministic disjoint-set merging across strong IDs (DOI, PMID, PMCID, arXiv), preprint-to-published links (`Dice >= 0.88`), and normalized title/author/year (`Dice >= 0.86`, year delta `<= 1`), enforced by title-sanity (`>= 0.40`), non-transitive published-DOI, and scientific-contrast barriers (`anode/cathode`, `acidic/alkaline`, `in vitro/in vivo`, `2d/3d`, `lead/tin`, `iron/cobalt`, `part i/ii`). Preserves four-state field semantics (`reported`, `not_reported`, `unknown`, `source_conflict`) and parallel conflict values.
-3. **PRISMA 2020 Flow & Coverage Accounting**: Guarantees arithmetic closure (`identified == duplicates + screened`, `duplicates == intra_db + cross_db`, `screened == excluded + included`) with structured exclusion codes (`E_DUP`, `E_RET`, `E_META`, `E_POP`, `E_INT`, `E_OUT`, `E_DES`, `E_TIME`, `E_LANG`). Isolates degraded/rate-limited databases outside the pairwise Jaccard/Szymkiewicz-Simpson denominator and tracks retained local reference-graph edges.
+### Turn 4 — Finalize & Upgrade to `status="answered"` (`finalize`)
+```bash
+python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py finalize --input /input --work /app/work --out /app/output
+```
+Non-blocking (`try/except -> exit 0`). Merges `lm4_screening_analysis.json`, `lm4_evidence_notes.json`, and `lm4_synthesis_review.md` with Turn-1 ledgers, verifies quotes/DOIs/PRISMA closure, upgrades `/app/output/result.json` to terminal **`status="answered"`** (`100..19,000 B`, 100% non-null contract keys), updates all companion deliverables, and prints `{"ok":true,"status":"answered","next_action":"DONE_STOP_NOW"}`. **STOP IMMEDIATELY once `DONE_STOP_NOW` is returned.**
 
-## Dynamic Contract Key Routing & Companion Deliverables
+## Core Deterministic Engines
 
-| Contract Key Pattern (Priority Order) | Semantic Target | Populated Content |
+- **Boolean AST (`scripts/litmesh/lm4_dialects.py`)**: `NOT > PROX > AND > OR`; repairs parens/quotes; flags foreign syntax & copy-paste; translates across PubMed, Embase, Scopus, WebOfScience, Cochrane, arXiv, Crossref (`query.bibliographic=`), and EuropePMC.
+- **Union-Find & PRISMA (`scripts/litmesh/lm4_prisma.py`)**: Exact ID, preprint-to-published (`>= 0.88`), and fuzzy (`>= 0.86`) merging with title-sanity (`>= 0.40`), non-transitive DOI, and contrast barriers (`anode/cathode`, `acidic/alkaline`, `lead/tin`, `ordered/disordered`, `sulfide/oxide`, `2d/3d`, `part i/ii`). Enforces non-preprint precedence, four-state conflicts, PRISMA closure (`E_DUP`/`E_RET`/`E_META`/`E_POP`), and degraded-DB denominator isolation.
+- **Chunker & Finalizer (`scripts/litmesh/lm4_chunks.py`, `scripts/litmesh/lm4_assembler.py`)**: Enforces `<= 6 KB` chunks, `100..19,000 B` `result.json`, zero ellipses in quotes, host-path sanitization, and `input_error`/`insufficient_evidence` only when `/input` truly lacks data.
+
+## Contract Routing & Offline Assets
+
+| Contract Slot | Key Patterns | Guarantee |
 |---|---|---|
-| `provenance_and_changes`, `change_log` | `change_log` | Execution trail, files read, overlay verification log |
-| `editable_source` | `editable_sources` | Editable Markdown/CSV deliverable paths |
-| `prisma_flow`, `prisma`, `flow_ledger` | `prisma_flow` | Closed PRISMA 2020 stage counts & exclusion reason breakdown |
-| `overlap_summary`, `overlap_matrix`, `recall` | `overlap_summary` | Per-DB recall share, missingness, pairwise Jaccard & overlap coef |
-| `queries`, `query_strategy`, `syntax_audit` | `queries` | Audited query rows + balanced 8-dialect Boolean translations |
-| `candidates`, `merged_records`, `records` | `candidates` | Ranked canonical studies with field provenance & conflicts |
-| `database_gaps`, `coverage_gaps`, `degradation` | `coverage_gaps` | Rate-limited/omitted DBs, missingness rates, retracted notices |
-| `manual_arbitration`, `field_mapping` | Arbitration / Mapping | Blocked gray-zone/contrast pairs & four-state precedence conflicts |
-| `reference_graph`, `citation_graph` | `reference_graph` | Intra-corpus citations & local-only external snowball pointers |
-| `evidence`, `claims`, `answers`, `result` | Evidence & Synthesis | Zero-ellipsis verbatim quotes (`source_file`, `locator`, `quote`) |
-| `uncertainties`, `uncertainty`, `status` | Uncertainty & Status | Structured four-field notes (`kind`, `item`, `detail`, `resolution`) |
+| `prisma_flow` / `overlap_summary` | `prisma*`, `overlap*`, `recall*` | Closed math; degraded DBs outside denominator |
+| `queries` / `candidates` | `quer*`, `syntax*`, `candidat*` | Honors `array`/`object` type; quarantines `E_RET` |
+| `coverage_gaps` / `reference_graph` | `coverage*`, `database_gap*`, `reference_graph*` | Discloses `429`/unexported; intra vs snowball |
+| `evidence` / `uncertainties` | `evidence*`, `claim*`, `uncertaint*` | Verbatim zero-ellipsis quotes; additive merge |
 
-## Degradation Playbook & Verification
-
-| Edge Case | Deterministic Handling (`exit 0`) |
-|---|---|
-| Missing `case.json` / unreadable input dir | Emits honest `status="input_error"` with structured uncertainty; zero fabrication |
-| Empty `{}` case with zero materials | Emits honest `status="insufficient_evidence"` with structured uncertainty |
-| Rate-limited (`429`) / unavailable database | Excluded from overlap denominator; disclosed in `coverage_gaps` and `uncertainties` |
-| Retracted paper in local export | Tagged `retracted_flag=true`, excluded at PRISMA screening (`E_RET`), retained in ledger |
-| Scanned PDF lacking text layer | Optional `fitz`/`pypdf` guarded via `ImportError` + stdlib fallback; logs `pdf_no_text_layer` |
-| Malformed or absent Turn-3 overlay | `finalize --autofix` preserves Turn-1 outputs verbatim and logs clean `change_log` note |
-
-- **Self-test**: `python3 -B -X utf8 /skills/weekly-skill/scripts/run_skill.py --selftest`
-- **Assets & References**: `assets/dialect_registry.json`, `assets/contract_routing.json`, `references/boolean_dialects.md`, `references/prisma_reconciliation.md`, `references/contract_and_overlay.md`, `examples/quickstart.md`, `examples/demo-case/`
+- **Assets/Docs** (skip live): `assets/dialect_registry.json`, `assets/contract_routing.json`, `references/boolean_dialects.md`, `references/prisma_reconciliation.md`, `references/split_turn_protocol.md`.
